@@ -43,15 +43,6 @@ Archive one or more Gmail threads by removing them from the inbox
 - `threadIds` (required): Thread ID (string) or array of thread IDs to archive
 
 
-### gmail_unarchive_threads
-
-Move one or more archived Gmail threads back to inbox by adding the INBOX label
-
-**Arguments:**
-- `account` (optional): Account name (default: 'default'). Used to manage multiple Google accounts.
-- `threadIds` (required): Thread ID (string) or array of thread IDs to unarchive
-
-
 ### gmail_check_stale
 
 Check if a Gmail thread is stale (GitHub issue/PR is closed)
@@ -68,6 +59,22 @@ Classify a Gmail thread to determine if it's related to GitHub issues or PRs
 **Arguments:**
 - `account` (optional): Account name (default: 'default'). Used to manage multiple Google accounts.
 - `threadId` (required): The ID of the thread to classify
+
+
+### gmail_create_draft
+
+Save an email as a Gmail draft without sending it: a new email, or with replyToMessageId a reply in that message's thread. The draft appears in Gmail's Drafts, where it can be reviewed, edited and sent.
+
+**Arguments:**
+- `account` (optional): Account name (default: 'default'). Used to manage multiple Google accounts.
+- `bcc` (optional): BCC email address(es), comma-separated for multiple recipients
+- `body` (required): Email body content
+- `cc` (optional): CC email address(es), comma-separated for multiple recipients
+- `from` (optional): Send-as address to send from, such as an alias: 'addr' or 'Name <addr>'. It must be one of the account's send-as addresses (default: the send-as address the original message was sent to, else the account's default send-as address).
+- `isHTML` (optional): Whether the body is HTML (default: false for plain text)
+- `replyToMessageId` (optional): The ID of a message to reply to: the draft becomes a reply in its thread
+- `subject` (optional): Email subject. Required for a new email; a reply takes the original's with 'Re: '.
+- `to` (optional): Recipient email address(es), comma-separated for multiple recipients. Required for a new email; a reply goes to the original's Reply-To or sender.
 
 
 ### gmail_create_filter
@@ -119,6 +126,7 @@ Forward an existing email message to new recipients
 - `additionalBody` (optional): Additional message to add before the forwarded content
 - `bcc` (optional): BCC email address(es), comma-separated for multiple recipients
 - `cc` (optional): CC email address(es), comma-separated for multiple recipients
+- `from` (optional): Send-as address to send from, such as an alias: 'addr' or 'Name <addr>'. It must be one of the account's send-as addresses (default: the send-as address the original message was sent to, else the account's default send-as address).
 - `isHTML` (optional): Whether the body is HTML (default: false for plain text)
 - `messageId` (required): The ID of the message to forward
 - `to` (required): Recipient email address(es), comma-separated for multiple recipients
@@ -137,12 +145,12 @@ Get the content of an attachment
 
 ### gmail_get_message_bodies
 
-Extract text or HTML body from one or more Gmail messages
+Extract text or HTML body from one or more Gmail messages or threads. Accepts both Message IDs and Thread IDs.
 
 **Arguments:**
 - `account` (optional): Account name (default: 'default'). Used to manage multiple Google accounts.
 - `format` (optional): Body format: 'text' (default) or 'html'
-- `messageIds` (required): Message ID (string) or array of message IDs
+- `messageIds` (required): Message ID or Thread ID (string) or array of IDs. Thread IDs will automatically fetch all messages in the thread.
 
 
 ### gmail_get_unsubscribe_info
@@ -189,6 +197,15 @@ List Gmail threads matching a query
 - `query` (required): Gmail search query (e.g., 'in:inbox', 'from:user@example.com')
 
 
+### gmail_mark_threads_as_spam
+
+Mark one or more Gmail threads as spam by adding the SPAM label and removing them from inbox
+
+**Arguments:**
+- `account` (optional): Account name (default: 'default'). Used to manage multiple Google accounts.
+- `threadIds` (required): Thread ID (string) or array of thread IDs to mark as spam
+
+
 ### gmail_reply_to_email
 
 Reply to an existing email message in a thread
@@ -198,9 +215,10 @@ Reply to an existing email message in a thread
 - `bcc` (optional): BCC email address(es), comma-separated for multiple recipients
 - `body` (required): Reply body content
 - `cc` (optional): CC email address(es), comma-separated for multiple recipients
+- `from` (optional): Send-as address to send from, such as an alias: 'addr' or 'Name <addr>'. It must be one of the account's send-as addresses (default: the send-as address the original message was sent to, else the account's default send-as address).
 - `isHTML` (optional): Whether the body is HTML (default: false for plain text)
 - `messageId` (required): The ID of the message to reply to
-- `threadId` (required): The ID of the email thread
+- `threadId` (optional): The ID of the email thread (default: the thread of messageId)
 
 
 ### gmail_search_contacts
@@ -222,9 +240,40 @@ Send an email through Gmail
 - `bcc` (optional): BCC email address(es), comma-separated for multiple recipients
 - `body` (required): Email body content
 - `cc` (optional): CC email address(es), comma-separated for multiple recipients
+- `from` (optional): Send-as address to send from, such as an alias: 'addr' or 'Name <addr>'. It must be one of the account's send-as addresses (default: the account's default send-as address).
 - `isHTML` (optional): Whether the body is HTML (default: false for plain text)
 - `subject` (required): Email subject
 - `to` (required): Recipient email address(es), comma-separated for multiple recipients
+
+
+### gmail_transfer_attachments_to_drive
+
+Transfer Gmail attachments directly to Google Drive in a single operation
+
+**Arguments:**
+- `account` (optional): Account name (default: 'default'). Used to manage multiple Google accounts.
+- `attachmentIds` (required): Attachment identifier(s) to transfer. Can be: attachment ID from gmail_list_attachments, exact filename, or numeric index (0, 1, 2, etc.). Supports single string or array of strings.
+- `description` (optional): Optional description to add to the files in Google Drive
+- `messageId` (required): The ID of the Gmail message containing the attachments
+- `parentFolders` (optional): Comma-separated list of parent folder IDs in Google Drive where files should be placed
+
+
+### gmail_unarchive_threads
+
+Move one or more archived Gmail threads back to inbox by adding the INBOX label
+
+**Arguments:**
+- `account` (optional): Account name (default: 'default'). Used to manage multiple Google accounts.
+- `threadIds` (required): Thread ID (string) or array of thread IDs to unarchive
+
+
+### gmail_unmark_threads_as_spam
+
+Remove spam label from one or more Gmail threads and move them back to inbox
+
+**Arguments:**
+- `account` (optional): Account name (default: 'default'). Used to manage multiple Google accounts.
+- `threadIds` (required): Thread ID (string) or array of thread IDs to unmark as spam
 
 
 ### gmail_unsubscribe_via_http
@@ -742,8 +791,7 @@ Update a task list's title
 ## OAuth Authentication
 
 **For HTTP/SSE Transports:**
-OAuth authentication is handled automatically by your MCP client (e.g., Cursor, Claude Desktop) when you first try to use a Google API tool. The client will open a browser for you to authenticate with Google, and all tokens are managed securely by the MCP client.
+OAuth authentication is handled automatically by your MCP client (e.g., Cursor, Claude Desktop) when you first try to use a Google API tool
 
 **For STDIO Transport:**
 Tokens are managed through the file system in `~/.cache/inboxfewer/` and are loaded automatically when needed.
-

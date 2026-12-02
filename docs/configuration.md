@@ -240,6 +240,7 @@ By default, the MCP server operates in read-only mode for AI safety. Only safe, 
 
 - List, get, search, and query operations
 - Archive threads (safe cleanup)
+- Save Gmail drafts, new or as replies (nothing is sent; review and send them in Gmail)
 - Create tasks and task lists (safe planning)
 - Create calendar entries (safe scheduling)
 - Unsubscribe from emails (safe inbox cleanup)
@@ -248,7 +249,7 @@ By default, the MCP server operates in read-only mode for AI safety. Only safe, 
 
 ### Requires --yolo Flag (Write Operations)
 
-- Email sending, replying, and forwarding
+- Email sending, replying, and forwarding (`from` picks one of the account's send-as addresses, such as an alias; without it a new email goes from the default send-as address, a reply or forward from the address the original was sent to)
 - Drive file operations (upload, delete, move, share)
 - Calendar event deletion and updates
 - Task deletion and updates

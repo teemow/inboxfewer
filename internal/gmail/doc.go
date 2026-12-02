@@ -32,14 +32,15 @@
 //	    log.Fatal(err)
 //	}
 //
-//	// Send an email
+//	// Send an email (DraftEmail saves it as a draft instead)
 //	msg := &gmail.EmailMessage{
+//	    From:    "alias@example.com", // a send-as address; empty: the default one
 //	    To:      []string{"recipient@example.com"},
 //	    Subject: "Hello",
 //	    Body:    "This is a test email",
 //	    IsHTML:  false,
 //	}
-//	msgID, err := client.SendEmail(msg)
+//	sent, err := client.SendEmail(msg)
 //	if err != nil {
 //	    log.Fatal(err)
 //	}

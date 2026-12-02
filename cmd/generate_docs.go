@@ -136,6 +136,7 @@ func generateToolsMarkdown(tools []mcp.Tool) string {
 		anchor := strings.ToLower(strings.ReplaceAll(category, " ", "-"))
 		fmt.Fprintf(&sb, "- [%s](#%s)\n", category, anchor)
 	}
+	sb.WriteString("- [OAuth Authentication](#oauth-authentication)\n")
 	sb.WriteString("\n")
 
 	// Multi-account support note
@@ -159,6 +160,12 @@ func generateToolsMarkdown(tools []mcp.Tool) string {
 			sb.WriteString("\n")
 		}
 	}
+
+	sb.WriteString("## OAuth Authentication\n\n")
+	sb.WriteString("**For HTTP/SSE Transports:**\n")
+	sb.WriteString("OAuth authentication is handled automatically by your MCP client (e.g., Cursor, Claude Desktop) when you first try to use a Google API tool\n\n")
+	sb.WriteString("**For STDIO Transport:**\n")
+	sb.WriteString("Tokens are managed through the file system in `~/.cache/inboxfewer/` and are loaded automatically when needed.\n")
 
 	return sb.String()
 }

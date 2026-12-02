@@ -14,19 +14,62 @@ import (
 	"github.com/teemow/inboxfewer/internal/tools/common"
 )
 
-// RegisterEmailTools registers email-related tools with the MCP server
+const (
+	accountDescription = "Account name (default: 'default'). Used to manage multiple Google accounts."
+	ccDescription      = "CC email address(es), comma-separated for multiple recipients"
+	bccDescription     = "BCC email address(es), comma-separated for multiple recipients"
+	isHTMLDescription  = "Whether the body is HTML (default: false for plain text)"
+
+	fromNewDescription = "Send-as address to send from, such as an alias: 'addr' or 'Name <addr>'. " +
+		"It must be one of the account's send-as addresses (default: the account's default send-as address)."
+	fromReplyDescription = "Send-as address to send from, such as an alias: 'addr' or 'Name <addr>'. " +
+		"It must be one of the account's send-as addresses (default: the send-as address the original " +
+		"message was sent to, else the account's default send-as address)."
+)
+
+// RegisterEmailTools registers email-related tools with the MCP server.
+// Drafts send nothing and are always available; sending needs !readOnly.
 func RegisterEmailTools(s *mcpserver.MCPServer, sc *server.ServerContext, readOnly bool) error {
-	// Only register write tools if not in read-only mode
+	createDraftTool := mcp.NewTool("gmail_create_draft",
+		mcp.WithDescription("Save an email as a Gmail draft without sending it: a new email, or with "+
+			"replyToMessageId a reply in that message's thread. The draft appears in Gmail's Drafts, "+
+			"where it can be reviewed, edited and sent."),
+		mcp.WithString("account", mcp.Description(accountDescription)),
+		mcp.WithString("from", mcp.Description(fromReplyDescription)),
+		mcp.WithString("to",
+			mcp.Description("Recipient email address(es), comma-separated for multiple recipients. "+
+				"Required for a new email; a reply goes to the original's Reply-To or sender."),
+		),
+		mcp.WithString("subject",
+			mcp.Description("Email subject. Required for a new email; a reply takes the original's with 'Re: '."),
+		),
+		mcp.WithString("body",
+			mcp.Required(),
+			mcp.Description("Email body content"),
+		),
+		mcp.WithString("replyToMessageId",
+			mcp.Description("The ID of a message to reply to: the draft becomes a reply in its thread"),
+		),
+		mcp.WithString("cc", mcp.Description(ccDescription)),
+		mcp.WithString("bcc", mcp.Description(bccDescription)),
+		mcp.WithBoolean("isHTML", mcp.Description(isHTMLDescription)),
+	)
+
+	s.AddTool(createDraftTool, common.InstrumentedToolHandlerWithService(
+		"gmail_create_draft", "gmail", "create", sc,
+		func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return handleCreateDraft(ctx, request, sc)
+		}))
+
+	// Only register sending tools if not in read-only mode
 	if readOnly {
 		return nil
 	}
 
-	// Send email tool
 	sendEmailTool := mcp.NewTool("gmail_send_email",
 		mcp.WithDescription("Send an email through Gmail"),
-		mcp.WithString("account",
-			mcp.Description("Account name (default: 'default'). Used to manage multiple Google accounts."),
-		),
+		mcp.WithString("account", mcp.Description(accountDescription)),
+		mcp.WithString("from", mcp.Description(fromNewDescription)),
 		mcp.WithString("to",
 			mcp.Required(),
 			mcp.Description("Recipient email address(es), comma-separated for multiple recipients"),
@@ -39,15 +82,9 @@ func RegisterEmailTools(s *mcpserver.MCPServer, sc *server.ServerContext, readOn
 			mcp.Required(),
 			mcp.Description("Email body content"),
 		),
-		mcp.WithString("cc",
-			mcp.Description("CC email address(es), comma-separated for multiple recipients"),
-		),
-		mcp.WithString("bcc",
-			mcp.Description("BCC email address(es), comma-separated for multiple recipients"),
-		),
-		mcp.WithBoolean("isHTML",
-			mcp.Description("Whether the body is HTML (default: false for plain text)"),
-		),
+		mcp.WithString("cc", mcp.Description(ccDescription)),
+		mcp.WithString("bcc", mcp.Description(bccDescription)),
+		mcp.WithBoolean("isHTML", mcp.Description(isHTMLDescription)),
 	)
 
 	s.AddTool(sendEmailTool, common.InstrumentedToolHandlerWithService(
@@ -56,33 +93,24 @@ func RegisterEmailTools(s *mcpserver.MCPServer, sc *server.ServerContext, readOn
 			return handleSendEmail(ctx, request, sc)
 		}))
 
-	// Reply to email tool
 	replyToEmailTool := mcp.NewTool("gmail_reply_to_email",
 		mcp.WithDescription("Reply to an existing email message in a thread"),
-		mcp.WithString("account",
-			mcp.Description("Account name (default: 'default'). Used to manage multiple Google accounts."),
-		),
+		mcp.WithString("account", mcp.Description(accountDescription)),
+		mcp.WithString("from", mcp.Description(fromReplyDescription)),
 		mcp.WithString("messageId",
 			mcp.Required(),
 			mcp.Description("The ID of the message to reply to"),
 		),
 		mcp.WithString("threadId",
-			mcp.Required(),
-			mcp.Description("The ID of the email thread"),
+			mcp.Description("The ID of the email thread (default: the thread of messageId)"),
 		),
 		mcp.WithString("body",
 			mcp.Required(),
 			mcp.Description("Reply body content"),
 		),
-		mcp.WithString("cc",
-			mcp.Description("CC email address(es), comma-separated for multiple recipients"),
-		),
-		mcp.WithString("bcc",
-			mcp.Description("BCC email address(es), comma-separated for multiple recipients"),
-		),
-		mcp.WithBoolean("isHTML",
-			mcp.Description("Whether the body is HTML (default: false for plain text)"),
-		),
+		mcp.WithString("cc", mcp.Description(ccDescription)),
+		mcp.WithString("bcc", mcp.Description(bccDescription)),
+		mcp.WithBoolean("isHTML", mcp.Description(isHTMLDescription)),
 	)
 
 	s.AddTool(replyToEmailTool, common.InstrumentedToolHandlerWithService(
@@ -91,12 +119,10 @@ func RegisterEmailTools(s *mcpserver.MCPServer, sc *server.ServerContext, readOn
 			return handleReplyToEmail(ctx, request, sc)
 		}))
 
-	// Forward email tool
 	forwardEmailTool := mcp.NewTool("gmail_forward_email",
 		mcp.WithDescription("Forward an existing email message to new recipients"),
-		mcp.WithString("account",
-			mcp.Description("Account name (default: 'default'). Used to manage multiple Google accounts."),
-		),
+		mcp.WithString("account", mcp.Description(accountDescription)),
+		mcp.WithString("from", mcp.Description(fromReplyDescription)),
 		mcp.WithString("messageId",
 			mcp.Required(),
 			mcp.Description("The ID of the message to forward"),
@@ -108,15 +134,9 @@ func RegisterEmailTools(s *mcpserver.MCPServer, sc *server.ServerContext, readOn
 		mcp.WithString("additionalBody",
 			mcp.Description("Additional message to add before the forwarded content"),
 		),
-		mcp.WithString("cc",
-			mcp.Description("CC email address(es), comma-separated for multiple recipients"),
-		),
-		mcp.WithString("bcc",
-			mcp.Description("BCC email address(es), comma-separated for multiple recipients"),
-		),
-		mcp.WithBoolean("isHTML",
-			mcp.Description("Whether the body is HTML (default: false for plain text)"),
-		),
+		mcp.WithString("cc", mcp.Description(ccDescription)),
+		mcp.WithString("bcc", mcp.Description(bccDescription)),
+		mcp.WithBoolean("isHTML", mcp.Description(isHTMLDescription)),
 	)
 
 	s.AddTool(forwardEmailTool, common.InstrumentedToolHandlerWithService(
@@ -128,89 +148,220 @@ func RegisterEmailTools(s *mcpserver.MCPServer, sc *server.ServerContext, readOn
 	return nil
 }
 
+func handleCreateDraft(ctx context.Context, request mcp.CallToolRequest, sc *server.ServerContext) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+
+	body := stringArg(args, "body")
+	if body == "" {
+		return mcp.NewToolResultError("'body' field is required"), nil
+	}
+	replyTo := stringArg(args, "replyToMessageId")
+	to := splitEmailAddresses(stringArg(args, "to"))
+	subject := stringArg(args, "subject")
+	if replyTo != "" && (len(to) > 0 || subject != "") {
+		return mcp.NewToolResultError("a reply draft takes 'to' and 'subject' from the original message; " +
+			"leave them out, or add recipients with 'cc'"), nil
+	}
+	if replyTo == "" && (len(to) == 0 || subject == "") {
+		return mcp.NewToolResultError("'to' and 'subject' are required for a new email " +
+			"(or give 'replyToMessageId' for a reply)"), nil
+	}
+
+	client, errResult := gmailClient(ctx, sc, args)
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	from := stringArg(args, "from")
+	cc := splitEmailAddresses(stringArg(args, "cc"))
+	bcc := splitEmailAddresses(stringArg(args, "bcc"))
+	isHTML := boolArg(args, "isHTML")
+
+	var draft *gmail.OutgoingResult
+	var err error
+	if replyTo != "" {
+		draft, err = client.DraftReply(&gmail.Reply{
+			MessageID: replyTo, From: from, Body: body, Cc: cc, Bcc: bcc, IsHTML: isHTML,
+		})
+	} else {
+		draft, err = client.DraftEmail(&gmail.EmailMessage{
+			From: from, To: to, Cc: cc, Bcc: bcc, Subject: subject, Body: body, IsHTML: isHTML,
+		})
+	}
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("Failed to save draft: %v", err)), nil
+	}
+
+	result := fmt.Sprintf("Draft saved, not sent.\nDraft ID: %s\nThread ID: %s\nFrom: %s",
+		draft.ID, draft.ThreadID, fromOrDefault(draft.From))
+	if replyTo != "" {
+		result += fmt.Sprintf("\nIn reply to: %s", replyTo)
+	} else {
+		result += fmt.Sprintf("\nTo: %s\nSubject: %s", strings.Join(to, ", "), subject)
+	}
+	return mcp.NewToolResultText(result + copyLines(cc, bcc)), nil
+}
+
 func handleSendEmail(ctx context.Context, request mcp.CallToolRequest, sc *server.ServerContext) (*mcp.CallToolResult, error) {
 	args := request.GetArguments()
 
-	// Parse required fields
-	toStr, ok := args["to"].(string)
-	if !ok || toStr == "" {
+	to := splitEmailAddresses(stringArg(args, "to"))
+	if len(to) == 0 {
 		return mcp.NewToolResultError("'to' field is required"), nil
 	}
-
-	subject, ok := args["subject"].(string)
-	if !ok || subject == "" {
+	subject := stringArg(args, "subject")
+	if subject == "" {
 		return mcp.NewToolResultError("'subject' field is required"), nil
 	}
-
-	body, ok := args["body"].(string)
-	if !ok || body == "" {
+	body := stringArg(args, "body")
+	if body == "" {
 		return mcp.NewToolResultError("'body' field is required"), nil
 	}
 
-	// Parse optional fields
-	ccStr := ""
-	if ccVal, ok := args["cc"].(string); ok {
-		ccStr = ccVal
+	client, errResult := gmailClient(ctx, sc, args)
+	if errResult != nil {
+		return errResult, nil
 	}
 
-	bccStr := ""
-	if bccVal, ok := args["bcc"].(string); ok {
-		bccStr = bccVal
-	}
-
-	isHTML := false
-	if isHTMLVal, ok := args["isHTML"].(bool); ok {
-		isHTML = isHTMLVal
-	}
-
-	// Split email addresses
-	to := splitEmailAddresses(toStr)
-	cc := splitEmailAddresses(ccStr)
-	bcc := splitEmailAddresses(bccStr)
-
-	// Get or create Gmail client for the specified account
-	account := common.GetAccountFromArgs(ctx, args)
-	client := sc.GmailClientForAccount(account)
-	if client == nil {
-		if !gmail.HasTokenForAccount(account) {
-			errorMsg := google.GetAuthenticationErrorMessage(account)
-			return mcp.NewToolResultError(errorMsg), nil
-		}
-
-		var err error
-		client, err = gmail.NewClientForAccount(ctx, account)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("Failed to create Gmail client for account %s: %v", account, err)), nil
-		}
-		sc.SetGmailClientForAccount(account, client)
-	}
-
-	// Create email message
-	msg := &gmail.EmailMessage{
+	cc := splitEmailAddresses(stringArg(args, "cc"))
+	bcc := splitEmailAddresses(stringArg(args, "bcc"))
+	sent, err := client.SendEmail(&gmail.EmailMessage{
+		From:    stringArg(args, "from"),
 		To:      to,
 		Cc:      cc,
 		Bcc:     bcc,
 		Subject: subject,
 		Body:    body,
-		IsHTML:  isHTML,
-	}
-
-	messageID, err := client.SendEmail(msg)
+		IsHTML:  boolArg(args, "isHTML"),
+	})
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Failed to send email: %v", err)), nil
 	}
 
-	result := fmt.Sprintf("Email sent successfully!\nMessage ID: %s\nTo: %s\nSubject: %s",
-		messageID, strings.Join(to, ", "), subject)
+	result := fmt.Sprintf("Email sent successfully!\nMessage ID: %s\nFrom: %s\nTo: %s\nSubject: %s",
+		sent.ID, fromOrDefault(sent.From), strings.Join(to, ", "), subject)
+	return mcp.NewToolResultText(result + copyLines(cc, bcc)), nil
+}
 
+func handleReplyToEmail(ctx context.Context, request mcp.CallToolRequest, sc *server.ServerContext) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+
+	messageID := stringArg(args, "messageId")
+	if messageID == "" {
+		return mcp.NewToolResultError("'messageId' field is required"), nil
+	}
+	body := stringArg(args, "body")
+	if body == "" {
+		return mcp.NewToolResultError("'body' field is required"), nil
+	}
+
+	client, errResult := gmailClient(ctx, sc, args)
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	cc := splitEmailAddresses(stringArg(args, "cc"))
+	bcc := splitEmailAddresses(stringArg(args, "bcc"))
+	sent, err := client.ReplyToEmail(&gmail.Reply{
+		MessageID: messageID,
+		ThreadID:  stringArg(args, "threadId"),
+		From:      stringArg(args, "from"),
+		Body:      body,
+		Cc:        cc,
+		Bcc:       bcc,
+		IsHTML:    boolArg(args, "isHTML"),
+	})
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("Failed to send reply: %v", err)), nil
+	}
+
+	result := fmt.Sprintf("Reply sent successfully!\nMessage ID: %s\nThread ID: %s\nFrom: %s",
+		sent.ID, sent.ThreadID, fromOrDefault(sent.From))
+	return mcp.NewToolResultText(result + copyLines(cc, bcc)), nil
+}
+
+func handleForwardEmail(ctx context.Context, request mcp.CallToolRequest, sc *server.ServerContext) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+
+	messageID := stringArg(args, "messageId")
+	if messageID == "" {
+		return mcp.NewToolResultError("'messageId' field is required"), nil
+	}
+	to := splitEmailAddresses(stringArg(args, "to"))
+	if len(to) == 0 {
+		return mcp.NewToolResultError("'to' field is required"), nil
+	}
+
+	client, errResult := gmailClient(ctx, sc, args)
+	if errResult != nil {
+		return errResult, nil
+	}
+
+	cc := splitEmailAddresses(stringArg(args, "cc"))
+	bcc := splitEmailAddresses(stringArg(args, "bcc"))
+	sent, err := client.ForwardEmail(&gmail.Forward{
+		MessageID:      messageID,
+		From:           stringArg(args, "from"),
+		To:             to,
+		Cc:             cc,
+		Bcc:            bcc,
+		AdditionalBody: stringArg(args, "additionalBody"),
+		IsHTML:         boolArg(args, "isHTML"),
+	})
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("Failed to forward email: %v", err)), nil
+	}
+
+	result := fmt.Sprintf("Email forwarded successfully!\nMessage ID: %s\nFrom: %s\nTo: %s",
+		sent.ID, fromOrDefault(sent.From), strings.Join(to, ", "))
+	return mcp.NewToolResultText(result + copyLines(cc, bcc)), nil
+}
+
+// gmailClient returns the Gmail client for the call's account, or the tool
+// error to answer with.
+func gmailClient(ctx context.Context, sc *server.ServerContext, args map[string]interface{}) (*gmail.Client, *mcp.CallToolResult) {
+	account := common.GetAccountFromArgs(ctx, args)
+	if client := sc.GmailClientForAccount(account); client != nil {
+		return client, nil
+	}
+	if !gmail.HasTokenForAccount(account) {
+		return nil, mcp.NewToolResultError(google.GetAuthenticationErrorMessage(account))
+	}
+	client, err := gmail.NewClientForAccount(ctx, account)
+	if err != nil {
+		return nil, mcp.NewToolResultError(fmt.Sprintf("Failed to create Gmail client for account %s: %v", account, err))
+	}
+	sc.SetGmailClientForAccount(account, client)
+	return client, nil
+}
+
+func stringArg(args map[string]interface{}, key string) string {
+	v, _ := args[key].(string)
+	return v
+}
+
+func boolArg(args map[string]interface{}, key string) bool {
+	v, _ := args[key].(bool)
+	return v
+}
+
+// fromOrDefault names the sender for a tool result.
+func fromOrDefault(from string) string {
+	if from == "" {
+		return "(Gmail's default: the account's send-as addresses could not be read)"
+	}
+	return from
+}
+
+func copyLines(cc, bcc []string) string {
+	var s string
 	if len(cc) > 0 {
-		result += fmt.Sprintf("\nCC: %s", strings.Join(cc, ", "))
+		s += "\nCC: " + strings.Join(cc, ", ")
 	}
 	if len(bcc) > 0 {
-		result += fmt.Sprintf("\nBCC: %s", strings.Join(bcc, ", "))
+		s += "\nBCC: " + strings.Join(bcc, ", ")
 	}
-
-	return mcp.NewToolResultText(result), nil
+	return s
 }
 
 // splitEmailAddresses splits a comma-separated string of email addresses
@@ -228,155 +379,4 @@ func splitEmailAddresses(addresses string) []string {
 		}
 	}
 	return result
-}
-
-func handleReplyToEmail(ctx context.Context, request mcp.CallToolRequest, sc *server.ServerContext) (*mcp.CallToolResult, error) {
-	args := request.GetArguments()
-
-	// Parse required fields
-	messageID, ok := args["messageId"].(string)
-	if !ok || messageID == "" {
-		return mcp.NewToolResultError("'messageId' field is required"), nil
-	}
-
-	threadID, ok := args["threadId"].(string)
-	if !ok || threadID == "" {
-		return mcp.NewToolResultError("'threadId' field is required"), nil
-	}
-
-	body, ok := args["body"].(string)
-	if !ok || body == "" {
-		return mcp.NewToolResultError("'body' field is required"), nil
-	}
-
-	// Parse optional fields
-	ccStr := ""
-	if ccVal, ok := args["cc"].(string); ok {
-		ccStr = ccVal
-	}
-
-	bccStr := ""
-	if bccVal, ok := args["bcc"].(string); ok {
-		bccStr = bccVal
-	}
-
-	isHTML := false
-	if isHTMLVal, ok := args["isHTML"].(bool); ok {
-		isHTML = isHTMLVal
-	}
-
-	// Split email addresses
-	cc := splitEmailAddresses(ccStr)
-	bcc := splitEmailAddresses(bccStr)
-
-	// Get or create Gmail client for the specified account
-	account := common.GetAccountFromArgs(ctx, args)
-	client := sc.GmailClientForAccount(account)
-	if client == nil {
-		if !gmail.HasTokenForAccount(account) {
-			errorMsg := google.GetAuthenticationErrorMessage(account)
-			return mcp.NewToolResultError(errorMsg), nil
-		}
-
-		var err error
-		client, err = gmail.NewClientForAccount(ctx, account)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("Failed to create Gmail client for account %s: %v", account, err)), nil
-		}
-		sc.SetGmailClientForAccount(account, client)
-	}
-
-	// Send the reply
-	replyID, err := client.ReplyToEmail(messageID, threadID, body, cc, bcc, isHTML)
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Failed to send reply: %v", err)), nil
-	}
-
-	result := fmt.Sprintf("Reply sent successfully!\nMessage ID: %s\nThread ID: %s",
-		replyID, threadID)
-
-	if len(cc) > 0 {
-		result += fmt.Sprintf("\nCC: %s", strings.Join(cc, ", "))
-	}
-	if len(bcc) > 0 {
-		result += fmt.Sprintf("\nBCC: %s", strings.Join(bcc, ", "))
-	}
-
-	return mcp.NewToolResultText(result), nil
-}
-
-func handleForwardEmail(ctx context.Context, request mcp.CallToolRequest, sc *server.ServerContext) (*mcp.CallToolResult, error) {
-	args := request.GetArguments()
-
-	// Parse required fields
-	messageID, ok := args["messageId"].(string)
-	if !ok || messageID == "" {
-		return mcp.NewToolResultError("'messageId' field is required"), nil
-	}
-
-	toStr, ok := args["to"].(string)
-	if !ok || toStr == "" {
-		return mcp.NewToolResultError("'to' field is required"), nil
-	}
-
-	// Parse optional fields
-	additionalBody := ""
-	if bodyVal, ok := args["additionalBody"].(string); ok {
-		additionalBody = bodyVal
-	}
-
-	ccStr := ""
-	if ccVal, ok := args["cc"].(string); ok {
-		ccStr = ccVal
-	}
-
-	bccStr := ""
-	if bccVal, ok := args["bcc"].(string); ok {
-		bccStr = bccVal
-	}
-
-	isHTML := false
-	if isHTMLVal, ok := args["isHTML"].(bool); ok {
-		isHTML = isHTMLVal
-	}
-
-	// Split email addresses
-	to := splitEmailAddresses(toStr)
-	cc := splitEmailAddresses(ccStr)
-	bcc := splitEmailAddresses(bccStr)
-
-	// Get or create Gmail client for the specified account
-	account := common.GetAccountFromArgs(ctx, args)
-	client := sc.GmailClientForAccount(account)
-	if client == nil {
-		if !gmail.HasTokenForAccount(account) {
-			errorMsg := google.GetAuthenticationErrorMessage(account)
-			return mcp.NewToolResultError(errorMsg), nil
-		}
-
-		var err error
-		client, err = gmail.NewClientForAccount(ctx, account)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("Failed to create Gmail client for account %s: %v", account, err)), nil
-		}
-		sc.SetGmailClientForAccount(account, client)
-	}
-
-	// Forward the email
-	forwardID, err := client.ForwardEmail(messageID, to, cc, bcc, additionalBody, isHTML)
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("Failed to forward email: %v", err)), nil
-	}
-
-	result := fmt.Sprintf("Email forwarded successfully!\nMessage ID: %s\nTo: %s",
-		forwardID, strings.Join(to, ", "))
-
-	if len(cc) > 0 {
-		result += fmt.Sprintf("\nCC: %s", strings.Join(cc, ", "))
-	}
-	if len(bcc) > 0 {
-		result += fmt.Sprintf("\nBCC: %s", strings.Join(bcc, ", "))
-	}
-
-	return mcp.NewToolResultText(result), nil
 }

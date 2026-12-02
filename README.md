@@ -193,10 +193,10 @@ inboxfewer serve --yolo
 
 # MCP SERVER
 
-The MCP server provides 66 tools for managing Gmail, Google Docs, Drive, Calendar, Meet, and Tasks. By default, the server operates in read-only mode for safety. Use `--yolo` to enable write operations.
+The MCP server provides 69 tools for managing Gmail, Google Docs, Drive, Calendar, Meet, and Tasks. By default, the server operates in read-only mode for safety. Use `--yolo` to enable write operations.
 
 **Key Capabilities:**
-- Gmail: List, search, archive, send emails, manage filters
+- Gmail: List, search, archive, draft and send emails (from any send-as address, such as an alias), manage filters
 - Google Docs: Retrieve document content in markdown or text
 - Google Drive: Upload, download, organize, share files
 - Google Calendar: Create events, check availability, schedule meetings
