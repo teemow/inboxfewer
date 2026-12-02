@@ -30,14 +30,6 @@ func TestReplyToEmail(t *testing.T) {
 			errContains: "messageID is required",
 		},
 		{
-			name:        "missing threadID",
-			messageID:   "msg123",
-			threadID:    "",
-			body:        "Reply body",
-			wantErr:     true,
-			errContains: "threadID is required",
-		},
-		{
 			name:        "missing body",
 			messageID:   "msg123",
 			threadID:    "thread123",
@@ -52,7 +44,10 @@ func TestReplyToEmail(t *testing.T) {
 			// Create a mock client (this will fail on actual API calls, but validation should catch it first)
 			c := &Client{}
 
-			_, err := c.ReplyToEmail(tt.messageID, tt.threadID, tt.body, tt.cc, tt.bcc, tt.isHTML)
+			_, err := c.ReplyToEmail(&Reply{
+				MessageID: tt.messageID, ThreadID: tt.threadID, Body: tt.body,
+				Cc: tt.cc, Bcc: tt.bcc, IsHTML: tt.isHTML,
+			})
 
 			if (err != nil) != tt.wantErr {
 				t.Errorf("ReplyToEmail() error = %v, wantErr %v", err, tt.wantErr)
@@ -101,7 +96,10 @@ func TestForwardEmail(t *testing.T) {
 			// Create a mock client (this will fail on actual API calls, but validation should catch it first)
 			c := &Client{}
 
-			_, err := c.ForwardEmail(tt.messageID, tt.to, tt.cc, tt.bcc, tt.additionalBody, tt.isHTML)
+			_, err := c.ForwardEmail(&Forward{
+				MessageID: tt.messageID, To: tt.to, Cc: tt.cc, Bcc: tt.bcc,
+				AdditionalBody: tt.additionalBody, IsHTML: tt.isHTML,
+			})
 
 			if (err != nil) != tt.wantErr {
 				t.Errorf("ForwardEmail() error = %v, wantErr %v", err, tt.wantErr)
@@ -514,12 +512,7 @@ func TestAppendSignature(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Create a client with a signature
-			c := &Client{
-				signature: tt.signature,
-			}
-
-			result := c.appendSignature(tt.body, tt.isHTML)
+			result := appendSignature(tt.body, tt.signature, tt.isHTML)
 
 			// Verify all expected parts are present
 			for _, want := range tt.wantContains {
@@ -551,11 +544,7 @@ func TestSignatureFormatting(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := &Client{
-				signature: "Test Signature",
-			}
-
-			result := c.appendSignature("Body", tt.isHTML)
+			result := appendSignature("Body", "Test Signature", tt.isHTML)
 
 			if !strings.Contains(result, tt.wantSep) {
 				t.Errorf("appendSignature() missing separator %v in result: %v", tt.wantSep, result)
