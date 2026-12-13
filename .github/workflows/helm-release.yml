@@ -31,6 +31,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
 
     steps:
       - name: Checkout repository
@@ -78,9 +79,47 @@ jobs:
             -d .helm-packages
 
       - name: Push Helm chart to OCI registry
+        id: push
         run: |
-          helm push .helm-packages/${{ env.CHART_NAME }}-${{ steps.versions.outputs.chart_version }}.tgz \
-            oci://${{ env.REGISTRY }}/${{ github.repository_owner }}/charts
+          set -euo pipefail
+          out=$(helm push .helm-packages/${{ env.CHART_NAME }}-${{ steps.versions.outputs.chart_version }}.tgz \
+            oci://${{ env.REGISTRY }}/${{ github.repository_owner }}/charts 2>&1)
+          printf '%s\n' "$out"
+          digest=$(printf '%s\n' "$out" | sed -n 's/^Digest: *//p')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest in the push output"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      # Keyless cosign signature on the chart just pushed, as this workflow's
+      # GitHub OIDC identity (job permission id-token: write). A deployment
+      # can then require a chart this workflow signed on main, e.g. Flux:
+      # OCIRepository spec.verify, issuer token.actions.githubusercontent.com,
+      # subject .../teemow/inboxfewer/.github/workflows/helm-release.yml@refs/heads/main.
+      - name: Sign the chart
+        env:
+          # renovate: datasource=github-releases depName=sigstore/cosign
+          COSIGN_VERSION: v3.1.6
+          REF: ${{ env.REGISTRY }}/${{ github.repository_owner }}/charts/${{ env.CHART_NAME }}@${{ steps.push.outputs.digest }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) arch=amd64 ;;
+            aarch64) arch=arm64 ;;
+            *) echo "::error::no cosign build for $(uname -m)"; exit 1 ;;
+          esac
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-${arch}"
+          curl -fsSL "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign_checksums.txt" \
+            | grep " cosign-linux-${arch}\$" | sha256sum --check
+          install -m 0755 "cosign-linux-${arch}" cosign
+          echo "$GHCR_TOKEN" | ./cosign login ghcr.io --username "${{ github.actor }}" --password-stdin
+          # Rekor has answered 500 for minutes at a time: three attempts.
+          for delay in 0 30 90; do
+            sleep "$delay"
+            ./cosign sign --yes "$REF" && exit 0
+          done
+          echo "::error::could not sign $REF: re-run this job"
+          exit 1
 
       - name: Summary
         run: |
