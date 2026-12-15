@@ -236,9 +236,8 @@ oauthSecurity:
   # If not set, tokens are stored unencrypted in memory (development only)
   encryptionKey: ""
   
-  # Allow authorization without state parameter
-  # WARNING: Setting to true weakens CSRF protection
-  # Default: false (state parameter required)
+  # Deprecated, no effect: mcp-oauth accepts authorization requests without
+  # state, PKCE protects them (RFC 9700 section 2.1). Remove it from your values.
   allowInsecureAuthWithoutState: false
   
   # Maximum number of clients that can be registered per IP address
@@ -248,21 +247,27 @@ oauthSecurity:
 
   # Redirect URI Security Configuration (mcp-oauth v0.2.30+)
   # All settings default to secure values. Use disable* to opt-out.
+  # Loopback redirect URIs of native apps (http://localhost, http://127.0.0.1,
+  # RFC 8252) are always accepted.
   redirectURISecurity:
-    # Disable production mode security validation
-    # Production mode enforces: HTTPS required, private IPs blocked, dangerous schemes blocked
-    # WARNING: Significantly weakens redirect URI security. Only disable for development.
-    # Default: false (production mode is enabled)
+    # Deprecated by mcp-oauth: accept http:// redirect URIs on hosts that are
+    # not loopback at registration. With an https:// base URL the authorization
+    # request still refuses them.
+    # Default: false
     disableProductionMode: false
 
-    # Allow http://localhost and http://127.0.0.1 redirect URIs
-    # Required for native apps per RFC 8252 Section 7.3
-    # Default: false (operators must explicitly enable for native app support)
+    # Deprecated, no effect: loopback redirect URIs are always accepted.
+    # Remove it from your values.
     allowLocalhostRedirectURIs: false
 
-    # Allow private IP addresses (10.x, 172.16.x, 192.168.x) in redirect URIs
-    # WARNING: Enables SSRF attacks to internal networks if not properly secured.
-    # Only enable for internal/VPN deployments where clients use private IPs.
+    # Hostnames whose redirect URIs may resolve to private IP addresses
+    # (10.x, 172.16.x, 192.168.x, fc00::/7), e.g. an aggregator's OAuth
+    # callback on an internal network. Exact hostnames, no port or wildcard.
+    # Default: [] (refused for every host)
+    allowPrivateIPRedirectURIHosts: []
+
+    # Deprecated: list the hosts in allowPrivateIPRedirectURIHosts instead.
+    # Allows private IP addresses in redirect URIs on every host.
     # Default: false (blocked for security)
     allowPrivateIPRedirectURIs: false
 

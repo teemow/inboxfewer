@@ -213,14 +213,10 @@ type SecurityConfig struct {
 	// Default: false (authentication REQUIRED for security)
 	AllowPublicClientRegistration bool
 
-	// RegistrationAccessToken is the token required for client registration
+	// RegistrationAccessToken is the token required for client registration,
+	// the RFC 7591 initial access token (mcp-oauth InitialAccessToken).
 	// Only checked if AllowPublicClientRegistration is false
 	RegistrationAccessToken string
-
-	// AllowInsecureAuthWithoutState allows authorization requests without state parameter
-	// WARNING: Disabling this weakens CSRF protection
-	// Default: false (state is REQUIRED for security)
-	AllowInsecureAuthWithoutState bool
 
 	// MaxClientsPerIP limits the number of clients that can be registered per IP
 	// Prevents DoS attacks via mass client registration
@@ -265,15 +261,22 @@ type RateLimitConfig struct {
 
 // RedirectURISecurityConfig holds configuration for redirect URI security validation.
 // All options default to secure values in mcp-oauth. Use Disable* flags to opt-out.
+// Loopback redirect URIs of native apps (RFC 8252) are always accepted.
 type RedirectURISecurityConfig struct {
-	// DisableProductionMode disables strict HTTPS/private IP enforcement
+	// DisableProductionMode accepts http:// redirect URIs on hosts that are
+	// not loopback at registration. mcp-oauth deprecates it: with an https://
+	// issuer the authorization request still refuses such redirect URIs, and
+	// it logs a deprecation warning unless the issuer is a loopback URL.
 	DisableProductionMode bool
 
-	// AllowLocalhostRedirectURIs allows http://localhost for native apps (RFC 8252)
-	AllowLocalhostRedirectURIs bool
-
 	// AllowPrivateIPRedirectURIs allows private IP addresses in redirect URIs
+	// on every host. Superseded by AllowPrivateIPRedirectURIHosts.
 	AllowPrivateIPRedirectURIs bool
+
+	// AllowPrivateIPRedirectURIHosts lists the hostnames whose redirect URIs
+	// may resolve to private (RFC 1918, RFC 4193) addresses. Exact hostnames,
+	// no port or wildcard.
+	AllowPrivateIPRedirectURIHosts []string
 
 	// AllowLinkLocalRedirectURIs allows link-local addresses (169.254.x.x)
 	AllowLinkLocalRedirectURIs bool
@@ -454,8 +457,7 @@ func NewHandler(config *Config) (*Handler, error) {
 		RequirePKCE:                   true,  // OAuth 2.1 requirement
 		AllowPKCEPlain:                false, // Only S256, not plain
 		AllowPublicClientRegistration: config.Security.AllowPublicClientRegistration,
-		RegistrationAccessToken:       config.Security.RegistrationAccessToken,
-		AllowNoStateParameter:         config.Security.AllowInsecureAuthWithoutState,
+		InitialAccessToken:            config.Security.RegistrationAccessToken,
 		MaxClientsPerIP:               maxClientsPerIP,
 		TrustProxy:                    config.RateLimit.TrustProxy,
 		TokenRefreshThreshold:         300, // 5 minutes proactive refresh
@@ -465,8 +467,9 @@ func NewHandler(config *Config) (*Handler, error) {
 		// Allows clients to use HTTPS URLs as client identifiers
 		EnableClientIDMetadataDocuments: config.EnableCIMD,
 
-		// Allow CIMD metadata URLs that resolve to private IPs (mcp-oauth v0.2.33+)
-		AllowPrivateIPClientMetadata: config.CIMDAllowPrivateIPs,
+		// Allow CIMD metadata URLs that resolve to private IPs (mcp-oauth v0.2.33+).
+		// mcp-oauth's replacement is pre-registering each client's document.
+		AllowPrivateIPClientMetadata: config.CIMDAllowPrivateIPs, //nolint:staticcheck // SA1019: the private-network clients have no pre-registered documents yet
 
 		// Trusted scheme registration for Cursor/VSCode compatibility
 		// Allows unauthenticated registration for clients using these schemes only
@@ -475,9 +478,9 @@ func NewHandler(config *Config) (*Handler, error) {
 
 		// Redirect URI Security Configuration
 		// mcp-oauth defaults to secure values; we pass explicit disable flags
-		DisableProductionMode:              config.RedirectURISecurity.DisableProductionMode,
-		AllowLocalhostRedirectURIs:         config.RedirectURISecurity.AllowLocalhostRedirectURIs,
-		AllowPrivateIPRedirectURIs:         config.RedirectURISecurity.AllowPrivateIPRedirectURIs,
+		DisableProductionMode:              config.RedirectURISecurity.DisableProductionMode,      //nolint:staticcheck // SA1019: kept for existing configurations, deprecated in inboxfewer too
+		AllowPrivateIPRedirectURIs:         config.RedirectURISecurity.AllowPrivateIPRedirectURIs, //nolint:staticcheck // SA1019: kept for existing configurations, deprecated in inboxfewer too
+		AllowPrivateIPRedirectURIHosts:     config.RedirectURISecurity.AllowPrivateIPRedirectURIHosts,
 		AllowLinkLocalRedirectURIs:         config.RedirectURISecurity.AllowLinkLocalRedirectURIs,
 		DisableDNSValidation:               config.RedirectURISecurity.DisableDNSValidation,
 		DisableDNSValidationStrict:         config.RedirectURISecurity.DisableDNSValidationStrict,
@@ -489,7 +492,7 @@ func NewHandler(config *Config) (*Handler, error) {
 
 		// Allow JWKS endpoints to resolve to private IPs (mcp-oauth v0.2.40+)
 		// Required for private IdP deployments (e.g., Dex on internal networks)
-		AllowPrivateIPJWKS: config.SSOAllowPrivateIPs,
+		AllowPrivateIPJWKS: config.SSOAllowPrivateIPs, //nolint:staticcheck // SA1019: kept for existing configurations; Google's JWKS is public, so it has no effect there
 	}
 
 	// Configure interstitial page branding if provided

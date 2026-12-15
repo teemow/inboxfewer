@@ -174,3 +174,18 @@ func TestOAuthTrustedAudiencesEnvVar(t *testing.T) {
 		})
 	}
 }
+
+// TestIgnoredOAuthSettingsStillParse checks that the flags of settings
+// mcp-oauth no longer has are still accepted, so existing command lines keep
+// working.
+func TestIgnoredOAuthSettingsStillParse(t *testing.T) {
+	cmd := newServeCmd()
+	for _, s := range ignoredOAuthSettings {
+		if err := cmd.ParseFlags([]string{"--" + s.flag}); err != nil {
+			t.Errorf("--%s: %v", s.flag, err)
+		}
+		if f := cmd.Flags().Lookup(s.flag); f == nil || f.Deprecated == "" {
+			t.Errorf("--%s is not marked deprecated", s.flag)
+		}
+	}
+}
