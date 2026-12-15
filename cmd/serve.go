@@ -38,6 +38,12 @@ var ignoredOAuthSettings = []struct{ flag, env, reason string }{
 	{"oauth-allow-localhost-redirect-uris", "MCP_OAUTH_ALLOW_LOCALHOST_REDIRECT_URIS", "mcp-oauth always accepts loopback redirect URIs of native apps (RFC 8252)"},
 }
 
+// Environment variables named as in mcp-oauth's oauthconfig package.
+const (
+	envPreRegisteredCIMDDocuments  = "OAUTH_PRE_REGISTERED_CLIENT_ID_METADATA_DOCUMENTS"
+	envRequireResourceAccessTokens = "OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS"
+)
+
 // OAuthSecurityConfig holds OAuth security settings
 type OAuthSecurityConfig struct {
 	AllowPublicClientRegistration bool
@@ -71,10 +77,14 @@ type OAuthSecurityConfig struct {
 	EnableCIMD bool
 
 	// CIMD Security (mcp-oauth v0.2.33+)
-	CIMDAllowPrivateIPs bool
+	CIMDAllowPrivateIPs        bool
+	CIMDPreRegisteredDocuments []oauth.ClientIDMetadataDocument
 
 	// SSO Token Forwarding (mcp-oauth v0.2.38+)
 	TrustedAudiences []string
+
+	// Accept only access tokens bound to this server (mcp-oauth v1.37+)
+	RequireResourceAccessTokens bool
 
 	// SSO Security (mcp-oauth v0.2.40+)
 	// Allows JWKS endpoints to resolve to private IPs for private IdP deployments
@@ -157,9 +167,11 @@ func newServeCmd() *cobra.Command {
 		// CIMD (Client ID Metadata Documents) per MCP 2025-11-25 (mcp-oauth v0.2.30+)
 		enableCIMD bool
 		// CIMD Security (mcp-oauth v0.2.33+)
-		cimdAllowPrivateIPs bool
+		cimdAllowPrivateIPs        bool
+		cimdPreRegisteredDocuments string
 		// SSO Token Forwarding (mcp-oauth v0.2.38+)
-		trustedAudiences []string
+		trustedAudiences            []string
+		requireResourceAccessTokens bool
 		// SSO Security (mcp-oauth v0.2.40+)
 		ssoAllowPrivateIPs bool
 		// TLS/HTTPS support
@@ -244,6 +256,11 @@ OAuth Configuration:
 				tlsKeyFile = os.Getenv("TLS_KEY_FILE")
 			}
 
+			preRegisteredDocuments, err := preRegisteredCIMDDocuments(cimdPreRegisteredDocuments)
+			if err != nil {
+				return err
+			}
+
 			securityConfig := OAuthSecurityConfig{
 				AllowPublicClientRegistration: allowPublicClientRegistration,
 				RegistrationAccessToken:       registrationAccessToken,
@@ -261,10 +278,12 @@ OAuth Configuration:
 				TrustedPublicRegistrationSchemes: trustedPublicRegistrationSchemes,
 				DisableStrictSchemeMatching:      disableStrictSchemeMatching,
 				// CIMD (mcp-oauth v0.2.30+)
-				EnableCIMD:          enableCIMD,
-				CIMDAllowPrivateIPs: cimdAllowPrivateIPs,
+				EnableCIMD:                 enableCIMD,
+				CIMDAllowPrivateIPs:        cimdAllowPrivateIPs,
+				CIMDPreRegisteredDocuments: preRegisteredDocuments,
 				// SSO Token Forwarding (mcp-oauth v0.2.38+)
-				TrustedAudiences: trustedAudiences,
+				TrustedAudiences:            trustedAudiences,
+				RequireResourceAccessTokens: requireResourceAccessTokens,
 				// SSO Security (mcp-oauth v0.2.40+)
 				SSOAllowPrivateIPs: ssoAllowPrivateIPs,
 				// TLS support
@@ -333,9 +352,12 @@ OAuth Configuration:
 	// CIMD (Client ID Metadata Documents) per MCP 2025-11-25 (mcp-oauth v0.2.30+)
 	cmd.Flags().BoolVar(&enableCIMD, "oauth-enable-cimd", true, "Enable Client ID Metadata Documents (CIMD) per MCP 2025-11-25. Allows clients to use HTTPS URLs as client identifiers. Can also use MCP_OAUTH_ENABLE_CIMD env var.")
 	cmd.Flags().BoolVar(&cimdAllowPrivateIPs, "cimd-allow-private-ips", false, "Allow CIMD metadata URLs to resolve to private IPs (SSRF risk; internal deployments only). Can also use CIMD_ALLOW_PRIVATE_IPS env var.")
+	cmd.Flags().StringVar(&cimdPreRegisteredDocuments, "oauth-pre-registered-client-id-metadata-documents", "", "JSON array of Client ID Metadata Documents used without a fetch, e.g. a reviewed copy of an aggregator's document on a private network. Can also use "+envPreRegisteredCIMDDocuments+" env var.")
+	_ = cmd.Flags().MarkDeprecated("cimd-allow-private-ips", "pin the clients with --oauth-pre-registered-client-id-metadata-documents")
 
 	// SSO Token Forwarding (mcp-oauth v0.2.38+)
 	cmd.Flags().StringSliceVar(&trustedAudiences, "oauth-trusted-audiences", nil, "Additional OAuth client IDs whose tokens are accepted for SSO (comma-separated). Enables token forwarding from aggregators like muster. Can also use OAUTH_TRUSTED_AUDIENCES env var.")
+	cmd.Flags().BoolVar(&requireResourceAccessTokens, "oauth-require-resource-access-tokens", false, "Accept only access tokens bound to this server: forwarded upstream ID tokens (--oauth-trusted-audiences) are refused as bearers. mcp-oauth requires it before 2.0.0. Can also use "+envRequireResourceAccessTokens+" env var.")
 	cmd.Flags().BoolVar(&ssoAllowPrivateIPs, "sso-allow-private-ips", false, "Allow JWKS endpoints to resolve to private IPs during SSO token validation (for private IdP deployments). Can also use SSO_ALLOW_PRIVATE_IPS env var.")
 
 	// Metrics server flags
@@ -516,13 +538,7 @@ func runServe(transport string, debugMode bool, httpAddr string, yolo bool, goog
 	// Parse CIMD private IP allowlist setting from environment variable (mcp-oauth v0.2.33+)
 	// Only apply env var if flag was not explicitly set (detected by checking if value is still false)
 	if !securityConfig.CIMDAllowPrivateIPs {
-		if envVal := os.Getenv("CIMD_ALLOW_PRIVATE_IPS"); envVal != "" {
-			if parsed, err := strconv.ParseBool(envVal); err == nil {
-				securityConfig.CIMDAllowPrivateIPs = parsed
-			} else {
-				log.Printf("Warning: invalid CIMD_ALLOW_PRIVATE_IPS value %q (expected true/false), using default: false", envVal)
-			}
-		}
+		securityConfig.CIMDAllowPrivateIPs = boolFromEnv("CIMD_ALLOW_PRIVATE_IPS")
 	}
 
 	// Parse trusted audiences from environment variable (mcp-oauth v0.2.38+)
@@ -533,20 +549,29 @@ func runServe(transport string, debugMode bool, httpAddr string, yolo bool, goog
 		}
 	}
 
+	if !securityConfig.RequireResourceAccessTokens {
+		securityConfig.RequireResourceAccessTokens = boolFromEnv(envRequireResourceAccessTokens)
+	}
+
 	// Parse SSO private IP setting from environment variable (mcp-oauth v0.2.40+)
 	if !securityConfig.SSOAllowPrivateIPs {
-		if envVal := os.Getenv("SSO_ALLOW_PRIVATE_IPS"); envVal != "" {
-			if parsed, err := strconv.ParseBool(envVal); err == nil {
-				securityConfig.SSOAllowPrivateIPs = parsed
-			} else {
-				log.Printf("Warning: invalid SSO_ALLOW_PRIVATE_IPS value %q (expected true/false), using default: false", envVal)
-			}
+		securityConfig.SSOAllowPrivateIPs = boolFromEnv("SSO_ALLOW_PRIVATE_IPS")
+	}
+
+	if len(securityConfig.CIMDPreRegisteredDocuments) > 0 {
+		clientIDs := make([]string, len(securityConfig.CIMDPreRegisteredDocuments))
+		for i, document := range securityConfig.CIMDPreRegisteredDocuments {
+			clientIDs[i] = document.ClientID
 		}
+		slog.Info("Pre-registered Client ID Metadata Documents: these clients are not fetched", "client_ids", clientIDs)
+	}
+	if securityConfig.RequireResourceAccessTokens {
+		slog.Info("Resource access tokens required: forwarded upstream ID tokens are refused as bearers")
 	}
 
 	// Log security warning when SSO token forwarding is enabled
 	// This is a security-sensitive configuration that operators should be aware of
-	if len(securityConfig.TrustedAudiences) > 0 {
+	if len(securityConfig.TrustedAudiences) > 0 && !securityConfig.RequireResourceAccessTokens {
 		slog.Warn("SSO token forwarding enabled: tokens from trusted upstream clients will be accepted",
 			"trusted_audiences", securityConfig.TrustedAudiences,
 			"security_note", "ensure these client IDs are from services you control and trust")
@@ -643,6 +668,7 @@ func runServe(transport string, debugMode bool, httpAddr string, yolo bool, goog
 		if securityConfig.CIMDAllowPrivateIPs {
 			fmt.Println("WARNING: CIMD private IP allowlist enabled - CIMD metadata URLs may resolve to internal IP addresses")
 			fmt.Println("         This reduces SSRF protection. Only use for internal/air-gapped deployments.")
+			fmt.Println("         Deprecated: pin the clients in " + envPreRegisteredCIMDDocuments + " instead.")
 		}
 		return runStreamableHTTPServer(mcpSrv, serverContext, httpAddr, shutdownCtx, debugMode, googleClientID, googleClientSecret, readOnly, disableStreaming, baseURL, securityConfig, metricsConfig, provider)
 	default:
@@ -779,9 +805,11 @@ func runStreamableHTTPServer(mcpSrv *mcpserver.MCPServer, oldServerContext *serv
 		// CIMD (mcp-oauth v0.2.30+)
 		EnableCIMD: securityConfig.EnableCIMD,
 		// CIMD Security (mcp-oauth v0.2.33+)
-		CIMDAllowPrivateIPs: securityConfig.CIMDAllowPrivateIPs,
+		CIMDAllowPrivateIPs:        securityConfig.CIMDAllowPrivateIPs,
+		CIMDPreRegisteredDocuments: securityConfig.CIMDPreRegisteredDocuments,
 		// SSO Token Forwarding (mcp-oauth v0.2.38+)
-		TrustedAudiences: securityConfig.TrustedAudiences,
+		TrustedAudiences:            securityConfig.TrustedAudiences,
+		RequireResourceAccessTokens: securityConfig.RequireResourceAccessTokens,
 		// SSO Security (mcp-oauth v0.2.40+)
 		SSOAllowPrivateIPs: securityConfig.SSOAllowPrivateIPs,
 		// Storage configuration (mcp-oauth v0.2.30+)
@@ -993,6 +1021,35 @@ func loadOAuthStorageEnvVars(cmd *cobra.Command, config *OAuthStorageConfig) {
 // parseCommaSeparatedList parses a comma-separated string into a slice,
 // trimming whitespace from each element and filtering out empty strings.
 // Returns nil if the input is empty or contains only whitespace/commas.
+// preRegisteredCIMDDocuments returns the pinned Client ID Metadata Documents
+// from the flag value, or else from OAUTH_PRE_REGISTERED_CLIENT_ID_METADATA_DOCUMENTS.
+func preRegisteredCIMDDocuments(flagValue string) ([]oauth.ClientIDMetadataDocument, error) {
+	raw, source := flagValue, "--oauth-pre-registered-client-id-metadata-documents"
+	if raw == "" {
+		raw, source = os.Getenv(envPreRegisteredCIMDDocuments), envPreRegisteredCIMDDocuments
+	}
+	documents, err := oauth.ParseClientIDMetadataDocuments(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", source, err)
+	}
+	return documents, nil
+}
+
+// boolFromEnv reads a true/false environment variable. Unset is false; a
+// value strconv.ParseBool does not take logs a warning and is false.
+func boolFromEnv(name string) bool {
+	value := os.Getenv(name)
+	if value == "" {
+		return false
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		log.Printf("Warning: invalid %s value %q (expected true/false), using default: false", name, value)
+		return false
+	}
+	return parsed
+}
+
 func parseCommaSeparatedList(s string) []string {
 	if s == "" {
 		return nil

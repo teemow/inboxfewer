@@ -63,6 +63,35 @@ func TestNewHandler_WithPrivateIPRedirectURIHosts(t *testing.T) {
 	assert.False(t, serverConfig.AllowPrivateIPRedirectURIs) //nolint:staticcheck // SA1019: the host list must not lift the check for every host
 }
 
+func TestNewHandler_WithPreRegisteredDocumentsAndResourceTokens(t *testing.T) {
+	documents := []ClientIDMetadataDocument{{
+		ClientID:                "https://muster.internal.example.com/.well-known/oauth-client.json",
+		ClientName:              "Muster MCP Aggregator",
+		RedirectURIs:            []string{"https://muster.internal.example.com/oauth/proxy/callback"},
+		GrantTypes:              []string{"authorization_code", "refresh_token"},
+		ResponseTypes:           []string{"code"},
+		TokenEndpointAuthMethod: "none",
+		Scope:                   "openid email",
+	}}
+	config := &Config{
+		BaseURL:                     "http://localhost:8080",
+		GoogleClientID:              "test-client-id",
+		GoogleClientSecret:          "test-client-secret",
+		EnableCIMD:                  true,
+		CIMDPreRegisteredDocuments:  documents,
+		RequireResourceAccessTokens: true,
+	}
+
+	handler, err := NewHandler(config)
+	require.NoError(t, err)
+	defer handler.Stop()
+
+	serverConfig := handler.GetServer().Config
+	assert.Equal(t, documents, serverConfig.PreRegisteredClientIDMetadataDocuments)
+	assert.True(t, serverConfig.RequireResourceAccessTokens)
+	assert.False(t, serverConfig.AllowPrivateIPClientMetadata) //nolint:staticcheck // SA1019: pinning must not lift the check for every host
+}
+
 func TestNewHandler_MinimalConfig(t *testing.T) {
 	// Test with minimal configuration (using defaults)
 	config := &Config{

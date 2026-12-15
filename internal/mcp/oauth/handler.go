@@ -90,7 +90,16 @@ type Config struct {
 	// WARNING: Reduces SSRF protection. Only enable for internal/VPN deployments
 	// where MCP servers legitimately communicate over private networks.
 	// Default: false (blocked for security)
+	// Superseded by CIMDPreRegisteredDocuments.
 	CIMDAllowPrivateIPs bool
+
+	// CIMDPreRegisteredDocuments are Client ID Metadata Documents used without
+	// a fetch (mcp-oauth PreRegisteredClientIDMetadataDocuments), such as the
+	// document of an aggregator on a private network, which the SSRF guard
+	// refuses to fetch. Each one is a reviewed copy of the document its
+	// client_id URL serves; it is never refreshed, so it changes with that
+	// document. Other clients keep the normal fetch and its SSRF protection.
+	CIMDPreRegisteredDocuments []ClientIDMetadataDocument
 
 	// TrustedAudiences lists additional OAuth client IDs whose tokens are accepted.
 	// This enables Single Sign-On (SSO) scenarios where an upstream aggregator (like muster)
@@ -106,6 +115,13 @@ type Config struct {
 	//
 	// Example: ["muster-client", "my-aggregator-client"]
 	TrustedAudiences []string
+
+	// RequireResourceAccessTokens accepts only access tokens bound to this
+	// server as bearers: forwarded upstream ID tokens (TrustedAudiences) are
+	// refused. mcp-oauth requires it before 2.0.0, where ID-token bearers go.
+	// Tokens inboxfewer issued itself are unaffected.
+	// Default: false
+	RequireResourceAccessTokens bool
 
 	// SSOAllowPrivateIPs allows JWKS endpoints to resolve to private IP addresses
 	// during SSO token validation (mcp-oauth v0.2.40+). This is necessary for
@@ -467,9 +483,12 @@ func NewHandler(config *Config) (*Handler, error) {
 		// Allows clients to use HTTPS URLs as client identifiers
 		EnableClientIDMetadataDocuments: config.EnableCIMD,
 
+		// Client ID Metadata Documents used without a fetch, the replacement
+		// for AllowPrivateIPClientMetadata
+		PreRegisteredClientIDMetadataDocuments: config.CIMDPreRegisteredDocuments,
+
 		// Allow CIMD metadata URLs that resolve to private IPs (mcp-oauth v0.2.33+).
-		// mcp-oauth's replacement is pre-registering each client's document.
-		AllowPrivateIPClientMetadata: config.CIMDAllowPrivateIPs, //nolint:staticcheck // SA1019: the private-network clients have no pre-registered documents yet
+		AllowPrivateIPClientMetadata: config.CIMDAllowPrivateIPs, //nolint:staticcheck // SA1019: kept for existing configurations, deprecated in inboxfewer too
 
 		// Trusted scheme registration for Cursor/VSCode compatibility
 		// Allows unauthenticated registration for clients using these schemes only
@@ -489,6 +508,9 @@ func NewHandler(config *Config) (*Handler, error) {
 		// SSO token forwarding (mcp-oauth v0.2.38+)
 		// Accept tokens with audiences from trusted upstream aggregators
 		TrustedAudiences: config.TrustedAudiences,
+
+		// Accept only access tokens bound to this server as bearers
+		RequireResourceAccessTokens: config.RequireResourceAccessTokens,
 
 		// Allow JWKS endpoints to resolve to private IPs (mcp-oauth v0.2.40+)
 		// Required for private IdP deployments (e.g., Dex on internal networks)

@@ -918,12 +918,39 @@
           "description": "CIMD Security Configuration",
           "additionalProperties": false,
           "properties": {
+            "preRegisteredDocuments": {
+              "type": "array",
+              "description": "Client ID Metadata Documents used without a fetch: reviewed copies of the documents their client_id URLs serve",
+              "items": {
+                "type": "object",
+                "required": ["client_id", "redirect_uris"],
+                "properties": {
+                  "client_id": {
+                    "type": "string",
+                    "description": "The HTTPS URL the document is served at"
+                  },
+                  "redirect_uris": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1
+                  }
+                }
+              },
+              "default": []
+            },
             "allowPrivateIPs": {
               "type": "boolean",
-              "description": "Allow CIMD metadata URLs that resolve to private IPs (WARNING: reduces SSRF protection)",
+              "description": "Deprecated: pin the clients in preRegisteredDocuments. Allow CIMD metadata URLs that resolve to private IPs (WARNING: reduces SSRF protection)",
               "default": false
             }
           }
+        },
+        "requireResourceAccessTokens": {
+          "type": "boolean",
+          "description": "Accept only access tokens bound to this server as bearers; forwarded upstream ID tokens (trustedAudiences) are refused. Required by mcp-oauth before 2.0.0",
+          "default": false
         },
         "trustedAudiences": {
           "type": "array",
