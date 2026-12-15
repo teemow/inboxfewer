@@ -13,7 +13,8 @@
 //
 // Server/HTTP Metrics:
 //   - http_requests_total: Counter of HTTP requests by method, path, and status
-//   - http_request_duration_seconds: Histogram of HTTP request durations
+//   - http_request_duration_seconds: Histogram of HTTP request durations,
+//     without listen streams (see RecordHTTPListenStream)
 //   - active_sessions: Gauge of active user sessions
 //
 // Google API Metrics:
