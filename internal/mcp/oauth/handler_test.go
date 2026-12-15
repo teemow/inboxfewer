@@ -40,6 +40,27 @@ func TestNewHandler(t *testing.T) {
 
 	// Verify token refresh capability
 	assert.True(t, handler.CanRefreshTokens())
+
+	// The registration token is mcp-oauth's RFC 7591 initial access token
+	assert.Equal(t, "test-token", handler.GetServer().Config.InitialAccessToken)
+}
+
+func TestNewHandler_WithPrivateIPRedirectURIHosts(t *testing.T) {
+	hosts := []string{"muster.internal.example.com"}
+	config := &Config{
+		BaseURL:             "http://localhost:8080",
+		GoogleClientID:      "test-client-id",
+		GoogleClientSecret:  "test-client-secret",
+		RedirectURISecurity: RedirectURISecurityConfig{AllowPrivateIPRedirectURIHosts: hosts},
+	}
+
+	handler, err := NewHandler(config)
+	require.NoError(t, err)
+	defer handler.Stop()
+
+	serverConfig := handler.GetServer().Config
+	assert.Equal(t, hosts, serverConfig.AllowPrivateIPRedirectURIHosts)
+	assert.False(t, serverConfig.AllowPrivateIPRedirectURIs) //nolint:staticcheck // SA1019: the host list must not lift the check for every host
 }
 
 func TestNewHandler_MinimalConfig(t *testing.T) {
@@ -156,7 +177,7 @@ func TestNewHandler_WithCIMDOptions(t *testing.T) {
 			// Verify the server configuration
 			serverConfig := handler.GetServer().Config
 			assert.Equal(t, tt.enableCIMD, serverConfig.EnableClientIDMetadataDocuments)
-			assert.Equal(t, tt.cimdAllowPrivateIPs, serverConfig.AllowPrivateIPClientMetadata)
+			assert.Equal(t, tt.cimdAllowPrivateIPs, serverConfig.AllowPrivateIPClientMetadata) //nolint:staticcheck // SA1019: inboxfewer still passes the setting
 		})
 	}
 }

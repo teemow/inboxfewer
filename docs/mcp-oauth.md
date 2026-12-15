@@ -615,7 +615,7 @@ The OAuth handler is **secure by default** with enterprise-grade security featur
 
 | Feature | Default | Security Impact | Disable At Your Own Risk |
 |---------|---------|-----------------|--------------------------|
-| **Mandatory State Parameter** | ✅ Enabled | Prevents CSRF attacks | `AllowInsecureAuthWithoutState = true` |
+| **Mandatory PKCE (S256)** | ✅ Enabled | Prevents CSRF and code injection | Cannot be disabled |
 | **Refresh Token Rotation** | ✅ Enabled | Prevents token replay attacks | `DisableRefreshTokenRotation = true` |
 | **Authenticated Client Registration** | ✅ Enabled | Prevents DoS via mass registration | `AllowPublicClientRegistration = true` |
 | **Refresh Token Expiry** | ✅ 90 days | Limits stolen token lifetime | `RefreshTokenTTL = 0` (never expire) |
@@ -635,9 +635,8 @@ config := &oauth.Config{
     // ============================================================
     
     // 1. CSRF Protection (OAuth 2.1 Requirement)
-    // ⚠️  WARNING: Disabling this weakens CSRF protection
-    // State parameter is REQUIRED for security unless you know what you're doing
-    AllowInsecureAuthWithoutState: false,  // DEFAULT: false (state is REQUIRED)
+    // PKCE (S256) is enforced for every authorization request; the client's
+    // state is optional (OAuth 2.1 §4.1.1, RFC 9700 §2.1). Nothing to set.
     
     // 2. Refresh Token Rotation (OAuth 2.1 Best Practice)
     // ⚠️  WARNING: Disabling this violates OAuth 2.1 security guidelines
@@ -680,24 +679,11 @@ config := &oauth.Config{
 
 #### Security Feature Details
 
-##### 1. Mandatory State Parameter (CSRF Protection)
+##### 1. CSRF Protection (PKCE)
 
-**Default:** `AllowInsecureAuthWithoutState = false` (state is REQUIRED)
+PKCE with S256 is enforced for every authorization request and provides the CSRF protection (RFC 9700 §2.1). The client's `state` parameter is optional (OAuth 2.1 §4.1.1): mcp-oauth accepts authorization requests without it and returns it unchanged when the client sends one.
 
-The `state` parameter is a critical CSRF protection mechanism in OAuth 2.1. When enabled (default), the authorization server **rejects** authorization requests without a `state` parameter.
-
-**To disable (NOT recommended):**
-```go
-AllowInsecureAuthWithoutState: true  // ⚠️  SECURITY RISK: CSRF attacks possible
-```
-
-**When you might need to disable:**
-- Working with broken OAuth clients that don't support `state`
-- This is a **client bug** and should be fixed at the client level
-
-**Security impact when disabled:**
-- Attackers can trick users into authorizing access to attacker's application
-- Cross-Site Request Forgery (CSRF) attacks become possible
+The former `--oauth-allow-no-state` flag, `MCP_OAUTH_ALLOW_NO_STATE` variable and `oauthSecurity.allowInsecureAuthWithoutState` Helm value have no effect any more and can be removed.
 
 ---
 
@@ -906,9 +892,6 @@ oauthSecurity:
 When security features are disabled, the OAuth handler logs **warning messages** at startup:
 
 ```
-⚠️  SECURITY WARNING: State parameter is OPTIONAL (CSRF protection weakened)
-    recommendation: Set AllowInsecureAuthWithoutState=false for production
-
 ⚠️  SECURITY WARNING: Refresh token rotation is DISABLED
     recommendation: Set DisableRefreshTokenRotation=false for production
 

@@ -835,7 +835,7 @@
         },
         "allowInsecureAuthWithoutState": {
           "type": "boolean",
-          "description": "Allow authorization without state parameter (WARNING: weakens CSRF protection)",
+          "description": "Deprecated, no effect: authorization requests without state are accepted, PKCE protects them",
           "default": false
         },
         "maxClientsPerIP": {
@@ -851,17 +851,25 @@
           "properties": {
             "disableProductionMode": {
               "type": "boolean",
-              "description": "Disable production mode security validation",
+              "description": "Deprecated by mcp-oauth: accept http:// redirect URIs on hosts that are not loopback at registration",
               "default": false
             },
             "allowLocalhostRedirectURIs": {
               "type": "boolean",
-              "description": "Allow http://localhost and http://127.0.0.1 redirect URIs",
+              "description": "Deprecated, no effect: loopback redirect URIs are always accepted",
               "default": false
+            },
+            "allowPrivateIPRedirectURIHosts": {
+              "type": "array",
+              "description": "Hostnames whose redirect URIs may resolve to private IP addresses (exact names, no port or wildcard)",
+              "items": {
+                "type": "string"
+              },
+              "default": []
             },
             "allowPrivateIPRedirectURIs": {
               "type": "boolean",
-              "description": "Allow private IP addresses in redirect URIs (WARNING: enables SSRF)",
+              "description": "Deprecated: list the hosts in allowPrivateIPRedirectURIHosts. Allows private IP addresses in redirect URIs on every host",
               "default": false
             },
             "allowLinkLocalRedirectURIs": {

@@ -30,11 +30,18 @@ import (
 	"github.com/teemow/inboxfewer/internal/tools/tasks_tools"
 )
 
+// ignoredOAuthSettings are settings mcp-oauth no longer has. Their flags and
+// environment variables are still accepted, so existing deployments keep
+// starting, and setting one says that it has no effect.
+var ignoredOAuthSettings = []struct{ flag, env, reason string }{
+	{"oauth-allow-no-state", "MCP_OAUTH_ALLOW_NO_STATE", "mcp-oauth accepts authorization requests without state, PKCE protects them (RFC 9700 section 2.1)"},
+	{"oauth-allow-localhost-redirect-uris", "MCP_OAUTH_ALLOW_LOCALHOST_REDIRECT_URIS", "mcp-oauth always accepts loopback redirect URIs of native apps (RFC 8252)"},
+}
+
 // OAuthSecurityConfig holds OAuth security settings
 type OAuthSecurityConfig struct {
 	AllowPublicClientRegistration bool
 	RegistrationAccessToken       string
-	AllowInsecureAuthWithoutState bool
 	MaxClientsPerIP               int
 	EncryptionKey                 []byte
 
@@ -49,8 +56,8 @@ type OAuthSecurityConfig struct {
 
 	// Redirect URI Security (mcp-oauth v0.2.30+)
 	DisableProductionMode              bool
-	AllowLocalhostRedirectURIs         bool
 	AllowPrivateIPRedirectURIs         bool
+	AllowPrivateIPRedirectURIHosts     []string
 	AllowLinkLocalRedirectURIs         bool
 	DisableDNSValidation               bool
 	DisableDNSValidationStrict         bool
@@ -134,13 +141,12 @@ func newServeCmd() *cobra.Command {
 		// OAuth Security Settings
 		allowPublicClientRegistration bool
 		registrationAccessToken       string
-		allowInsecureAuthWithoutState bool
 		maxClientsPerIP               int
 		encryptionKey                 string
 		// Redirect URI Security Settings (mcp-oauth v0.2.30+)
 		disableProductionMode              bool
-		allowLocalhostRedirectURIs         bool
 		allowPrivateIPRedirectURIs         bool
+		allowPrivateIPRedirectURIHosts     []string
 		allowLinkLocalRedirectURIs         bool
 		disableDNSValidation               bool
 		disableDNSValidationStrict         bool
@@ -241,13 +247,12 @@ OAuth Configuration:
 			securityConfig := OAuthSecurityConfig{
 				AllowPublicClientRegistration: allowPublicClientRegistration,
 				RegistrationAccessToken:       registrationAccessToken,
-				AllowInsecureAuthWithoutState: allowInsecureAuthWithoutState,
 				MaxClientsPerIP:               maxClientsPerIP,
 				EncryptionKey:                 encKeyBytes,
 				// Redirect URI Security (mcp-oauth v0.2.30+)
 				DisableProductionMode:              disableProductionMode,
-				AllowLocalhostRedirectURIs:         allowLocalhostRedirectURIs,
 				AllowPrivateIPRedirectURIs:         allowPrivateIPRedirectURIs,
+				AllowPrivateIPRedirectURIHosts:     allowPrivateIPRedirectURIHosts,
 				AllowLinkLocalRedirectURIs:         allowLinkLocalRedirectURIs,
 				DisableDNSValidation:               disableDNSValidation,
 				DisableDNSValidationStrict:         disableDNSValidationStrict,
@@ -292,7 +297,6 @@ OAuth Configuration:
 	cmd.Flags().BoolVar(&allowPublicClientRegistration, "oauth-allow-public-registration", false, "WARNING: Allow unauthenticated client registration (NOT recommended for production). Can also use MCP_OAUTH_ALLOW_PUBLIC_REGISTRATION env var. Default: false (secure)")
 	cmd.Flags().StringVar(&registrationAccessToken, "oauth-registration-token", "", "Registration access token required for client registration when public registration is disabled. Can also use MCP_OAUTH_REGISTRATION_TOKEN env var.")
 	cmd.Flags().StringVar(&encryptionKey, "oauth-encryption-key", "", "AES-256 encryption key for token storage at rest (32 bytes, base64 encoded). REQUIRED for production. Can also use MCP_OAUTH_ENCRYPTION_KEY env var. Generate with: openssl rand -base64 32")
-	cmd.Flags().BoolVar(&allowInsecureAuthWithoutState, "oauth-allow-no-state", false, "WARNING: Allow authorization without state parameter (weakens CSRF protection). Can also use MCP_OAUTH_ALLOW_NO_STATE env var. Default: false (secure)")
 	cmd.Flags().IntVar(&maxClientsPerIP, "oauth-max-clients-per-ip", 10, "Maximum number of clients that can be registered per IP address (prevents DoS). Can also use MCP_OAUTH_MAX_CLIENTS_PER_IP env var. Default: 10")
 
 	// TLS flags for HTTPS support
@@ -308,9 +312,15 @@ OAuth Configuration:
 	cmd.Flags().IntVar(&valkeyDB, "valkey-db", 0, "Valkey database number. Can also use VALKEY_DB env var.")
 
 	// Redirect URI Security Settings (mcp-oauth v0.2.30+)
-	cmd.Flags().BoolVar(&disableProductionMode, "oauth-disable-production-mode", false, "WARNING: Disable production mode security (allows HTTP, private IPs in redirect URIs). Significantly weakens security.")
-	cmd.Flags().BoolVar(&allowLocalhostRedirectURIs, "oauth-allow-localhost-redirect-uris", false, "Allow http://localhost redirect URIs for native apps (RFC 8252)")
-	cmd.Flags().BoolVar(&allowPrivateIPRedirectURIs, "oauth-allow-private-ip-redirect-uris", false, "WARNING: Allow private IP addresses (10.x, 172.16.x, 192.168.x) in redirect URIs. SSRF risk.")
+	cmd.Flags().BoolVar(&disableProductionMode, "oauth-disable-production-mode", false, "WARNING: Accept http:// redirect URIs on hosts that are not loopback at registration. Significantly weakens security.")
+	cmd.Flags().BoolVar(&allowPrivateIPRedirectURIs, "oauth-allow-private-ip-redirect-uris", false, "WARNING: Allow private IP addresses (10.x, 172.16.x, 192.168.x) in redirect URIs on every host.")
+	cmd.Flags().StringSliceVar(&allowPrivateIPRedirectURIHosts, "oauth-allow-private-ip-redirect-uri-hosts", nil, "Hostnames whose redirect URIs may resolve to private IP addresses (comma-separated, exact names without port or wildcard), e.g. an aggregator's callback on an internal network. Can also use MCP_OAUTH_ALLOW_PRIVATE_IP_REDIRECT_URI_HOSTS env var.")
+	_ = cmd.Flags().MarkDeprecated("oauth-disable-production-mode", "mcp-oauth deprecates it: loopback redirect URIs need no setting, and an https:// issuer refuses http:// redirect URIs at authorization anyway")
+	_ = cmd.Flags().MarkDeprecated("oauth-allow-private-ip-redirect-uris", "list the hosts in --oauth-allow-private-ip-redirect-uri-hosts")
+	for _, s := range ignoredOAuthSettings {
+		cmd.Flags().Bool(s.flag, false, "")
+		_ = cmd.Flags().MarkDeprecated(s.flag, "it has no effect: "+s.reason)
+	}
 	cmd.Flags().BoolVar(&allowLinkLocalRedirectURIs, "oauth-allow-link-local-redirect-uris", false, "WARNING: Allow link-local addresses (169.254.x.x) in redirect URIs. Cloud metadata SSRF risk.")
 	cmd.Flags().BoolVar(&disableDNSValidation, "oauth-disable-dns-validation", false, "WARNING: Disable DNS validation of redirect URI hostnames. Allows DNS rebinding attacks.")
 	cmd.Flags().BoolVar(&disableDNSValidationStrict, "oauth-disable-dns-validation-strict", false, "WARNING: Disable fail-closed DNS validation (allow registration on DNS failures).")
@@ -442,9 +452,6 @@ func runServe(transport string, debugMode bool, httpAddr string, yolo bool, goog
 			}
 		}
 	}
-	if !securityConfig.AllowInsecureAuthWithoutState && os.Getenv("MCP_OAUTH_ALLOW_NO_STATE") == "true" {
-		securityConfig.AllowInsecureAuthWithoutState = true
-	}
 	if securityConfig.MaxClientsPerIP == 0 {
 		if envMax := os.Getenv("MCP_OAUTH_MAX_CLIENTS_PER_IP"); envMax != "" {
 			if maxClients, err := strconv.Atoi(envMax); err == nil && maxClients > 0 {
@@ -461,11 +468,18 @@ func runServe(transport string, debugMode bool, httpAddr string, yolo bool, goog
 	if !securityConfig.DisableProductionMode && os.Getenv("MCP_OAUTH_DISABLE_PRODUCTION_MODE") == "true" {
 		securityConfig.DisableProductionMode = true
 	}
-	if !securityConfig.AllowLocalhostRedirectURIs && os.Getenv("MCP_OAUTH_ALLOW_LOCALHOST_REDIRECT_URIS") == "true" {
-		securityConfig.AllowLocalhostRedirectURIs = true
-	}
 	if !securityConfig.AllowPrivateIPRedirectURIs && os.Getenv("MCP_OAUTH_ALLOW_PRIVATE_IP_REDIRECT_URIS") == "true" {
 		securityConfig.AllowPrivateIPRedirectURIs = true
+	}
+	if len(securityConfig.AllowPrivateIPRedirectURIHosts) == 0 {
+		if hosts := os.Getenv("MCP_OAUTH_ALLOW_PRIVATE_IP_REDIRECT_URI_HOSTS"); hosts != "" {
+			securityConfig.AllowPrivateIPRedirectURIHosts = parseCommaSeparatedList(hosts)
+		}
+	}
+	for _, s := range ignoredOAuthSettings {
+		if os.Getenv(s.env) != "" {
+			log.Printf("Warning: %s has no effect and is ignored: %s", s.env, s.reason)
+		}
 	}
 	if !securityConfig.AllowLinkLocalRedirectURIs && os.Getenv("MCP_OAUTH_ALLOW_LINK_LOCAL_REDIRECT_URIS") == "true" {
 		securityConfig.AllowLinkLocalRedirectURIs = true
@@ -747,14 +761,13 @@ func runStreamableHTTPServer(mcpSrv *mcpserver.MCPServer, oldServerContext *serv
 		DebugMode:                     debugMode,
 		AllowPublicClientRegistration: securityConfig.AllowPublicClientRegistration,
 		RegistrationAccessToken:       securityConfig.RegistrationAccessToken,
-		AllowInsecureAuthWithoutState: securityConfig.AllowInsecureAuthWithoutState,
 		MaxClientsPerIP:               securityConfig.MaxClientsPerIP,
 		EncryptionKey:                 securityConfig.EncryptionKey,
 		// Redirect URI Security (mcp-oauth v0.2.30+)
 		RedirectURISecurity: oauth.RedirectURISecurityConfig{
 			DisableProductionMode:              securityConfig.DisableProductionMode,
-			AllowLocalhostRedirectURIs:         securityConfig.AllowLocalhostRedirectURIs,
 			AllowPrivateIPRedirectURIs:         securityConfig.AllowPrivateIPRedirectURIs,
+			AllowPrivateIPRedirectURIHosts:     securityConfig.AllowPrivateIPRedirectURIHosts,
 			AllowLinkLocalRedirectURIs:         securityConfig.AllowLinkLocalRedirectURIs,
 			DisableDNSValidation:               securityConfig.DisableDNSValidation,
 			DisableDNSValidationStrict:         securityConfig.DisableDNSValidationStrict,

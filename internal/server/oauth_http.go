@@ -28,7 +28,6 @@ type OAuthConfig struct {
 	// See oauth.Config for detailed documentation
 	AllowPublicClientRegistration bool   // Default: false (requires registration token)
 	RegistrationAccessToken       string // Required if AllowPublicClientRegistration=false
-	AllowInsecureAuthWithoutState bool   // Default: false (state parameter required)
 	MaxClientsPerIP               int    // Default: 10 (prevents DoS)
 	EncryptionKey                 []byte // AES-256 key for token encryption (32 bytes)
 
@@ -127,7 +126,6 @@ func buildOAuthConfig(config OAuthConfig) *oauth.Config {
 		Security: oauth.SecurityConfig{
 			AllowPublicClientRegistration: config.AllowPublicClientRegistration,
 			RegistrationAccessToken:       config.RegistrationAccessToken,
-			AllowInsecureAuthWithoutState: config.AllowInsecureAuthWithoutState,
 			MaxClientsPerIP:               config.MaxClientsPerIP,
 			EncryptionKey:                 config.EncryptionKey,
 			EnableAuditLogging:            true, // Always enable audit logging
