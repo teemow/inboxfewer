@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
 	"github.com/teemow/inboxfewer/internal/instrumentation"
@@ -505,9 +506,27 @@ func (s *OAuthHTTPServer) instrumentationMiddleware(next http.Handler) http.Hand
 		next.ServeHTTP(rw, r)
 
 		// Record HTTP request metrics
+		if isListenStream(r) {
+			s.metrics.RecordHTTPListenStream(r.Context(), r.Method, r.URL.Path, rw.statusCode)
+			return
+		}
 		duration := time.Since(start)
 		s.metrics.RecordHTTPRequest(r.Context(), r.Method, r.URL.Path, rw.statusCode, duration)
 	})
+}
+
+// isListenStream reports whether r opens a server-to-client notification
+// stream, which stays open until the client or a proxy closes it: a
+// subscriptions/listen POST (MCP 2026-07-28, which requires the Mcp-Method
+// header and has mcp-go check it against the body), or a GET asking for an
+// SSE stream (the listener of earlier protocol versions). muster opens a
+// subscriptions/listen on every connection; behind a gateway with a request
+// timeout, each one lasts exactly that timeout.
+func isListenStream(r *http.Request) bool {
+	if r.Header.Get(mcp.HeaderMethod) == string(mcp.MethodSubscriptionsListen) {
+		return true
+	}
+	return r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 }
 
 // oauthInstrumentationWrapper wraps the OAuth token validation middleware to record auth metrics

@@ -79,6 +79,13 @@ rate(http_requests_total{status=~"5.."}[5m])
 #### `http_request_duration_seconds`
 Histogram of HTTP request durations.
 
+Listen streams are counted in `http_requests_total` but not observed here: a
+`subscriptions/listen` POST (MCP 2026-07-28, `Mcp-Method: subscriptions/listen`)
+or a GET with `Accept: text/event-stream`. They stay open until the client or a
+proxy closes them, so their duration is how long the client listened; behind a
+gateway with a request timeout each lasted that timeout and held the P95 (and
+`InboxfewerHighLatency`) at the top bucket.
+
 **Labels:**
 - `method`: HTTP method
 - `path`: Request path

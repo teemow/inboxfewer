@@ -14,6 +14,8 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"go.opentelemetry.io/otel/metric/noop"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/teemow/inboxfewer/internal/instrumentation"
 )
@@ -119,4 +121,90 @@ func TestMCPListenStreamThroughMiddleware(t *testing.T) {
 		}
 	}
 	t.Fatalf("stream ended without an acknowledgement: %v", scanner.Err())
+}
+
+// TestInstrumentationMiddlewareListenStreams checks that listen streams are
+// counted as requests but stay out of the latency histogram. Behind the
+// gateway each of muster's subscriptions/listen streams lasted the gateway's
+// 300s request timeout, and the chart's InboxfewerHighLatency fired on a P95
+// held at the top bucket.
+func TestInstrumentationMiddlewareListenStreams(t *testing.T) {
+	tests := []struct {
+		name      string
+		method    string
+		accept    string
+		mcpMethod string
+		latency   bool
+	}{
+		{"subscriptions/listen", http.MethodPost, "application/json, text/event-stream", string(mcp.MethodSubscriptionsListen), false},
+		{"GET SSE listener", http.MethodGet, "text/event-stream", "", false},
+		{"tools/call", http.MethodPost, "application/json, text/event-stream", string(mcp.MethodToolsCall), true},
+		{"POST without Mcp-Method", http.MethodPost, "application/json, text/event-stream", "", true},
+		{"plain GET", http.MethodGet, "", "", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := sdkmetric.NewManualReader()
+			provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+			t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+			metrics, err := instrumentation.NewMetrics(provider.Meter("test"), false)
+			if err != nil {
+				t.Fatalf("NewMetrics: %v", err)
+			}
+			s := &OAuthHTTPServer{metrics: metrics}
+			handler := s.instrumentationMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
+
+			req := httptest.NewRequest(tc.method, "/mcp", nil)
+			if tc.accept != "" {
+				req.Header.Set("Accept", tc.accept)
+			}
+			if tc.mcpMethod != "" {
+				req.Header.Set(mcp.HeaderMethod, tc.mcpMethod)
+			}
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			requests, durations := httpMetricCounts(t, reader)
+			if requests != 1 {
+				t.Errorf("http_requests_total = %d, want 1", requests)
+			}
+			want := uint64(0)
+			if tc.latency {
+				want = 1
+			}
+			if durations != want {
+				t.Errorf("http_request_duration_seconds count = %d, want %d", durations, want)
+			}
+		})
+	}
+}
+
+// httpMetricCounts sums http_requests_total and the observation count of
+// http_request_duration_seconds over all their series.
+func httpMetricCounts(t *testing.T, reader *sdkmetric.ManualReader) (requests int64, durations uint64) {
+	t.Helper()
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &rm); err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			switch data := m.Data.(type) {
+			case metricdata.Sum[int64]:
+				if m.Name == "http_requests_total" {
+					for _, dp := range data.DataPoints {
+						requests += dp.Value
+					}
+				}
+			case metricdata.Histogram[float64]:
+				if m.Name == "http_request_duration_seconds" {
+					for _, dp := range data.DataPoints {
+						durations += dp.Count
+					}
+				}
+			}
+		}
+	}
+	return requests, durations
 }

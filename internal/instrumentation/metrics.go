@@ -173,14 +173,32 @@ func (m *Metrics) RecordHTTPRequest(ctx context.Context, method, path string, st
 		return // Instrumentation not initialized
 	}
 
-	attrs := []attribute.KeyValue{
+	attrs := httpAttributes(method, path, statusCode)
+	m.httpRequestsTotal.Add(ctx, 1, attrs)
+	m.httpRequestDuration.Record(ctx, duration.Seconds(), attrs)
+}
+
+// RecordHTTPListenStream counts a request that opened a server-to-client
+// notification stream in http_requests_total, and leaves it out of
+// http_request_duration_seconds. A listen stream stays open until the client
+// or a proxy closes it (a gateway's request timeout), so its duration is how
+// long the client listened, not how fast the server answered: counted as a
+// request, it holds every latency quantile at the top bucket.
+func (m *Metrics) RecordHTTPListenStream(ctx context.Context, method, path string, statusCode int) {
+	if m.httpRequestsTotal == nil {
+		return // Instrumentation not initialized
+	}
+
+	m.httpRequestsTotal.Add(ctx, 1, httpAttributes(method, path, statusCode))
+}
+
+// httpAttributes are the labels of the HTTP request metrics.
+func httpAttributes(method, path string, statusCode int) metric.MeasurementOption {
+	return metric.WithAttributes(
 		attribute.String(attrMethod, method),
 		attribute.String(attrPath, path),
 		attribute.String(attrStatus, strconv.Itoa(statusCode)),
-	}
-
-	m.httpRequestsTotal.Add(ctx, 1, metric.WithAttributes(attrs...))
-	m.httpRequestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(attrs...))
+	)
 }
 
 // RecordGoogleAPIOperation records a Google API operation with service, operation,
