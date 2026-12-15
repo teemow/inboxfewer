@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -187,5 +188,71 @@ func TestIgnoredOAuthSettingsStillParse(t *testing.T) {
 		if f := cmd.Flags().Lookup(s.flag); f == nil || f.Deprecated == "" {
 			t.Errorf("--%s is not marked deprecated", s.flag)
 		}
+	}
+}
+
+func TestPreRegisteredCIMDDocuments(t *testing.T) {
+	const flagDocument = `[{"client_id":"https://flag.example.com/client.json","redirect_uris":["https://flag.example.com/callback"]}]`
+	const envDocument = `[{"client_id":"https://env.example.com/client.json","redirect_uris":["https://env.example.com/callback"]}]`
+
+	t.Run("unset is no documents", func(t *testing.T) {
+		t.Setenv(envPreRegisteredCIMDDocuments, "")
+		documents, err := preRegisteredCIMDDocuments("")
+		if err != nil || documents != nil {
+			t.Fatalf("got %v, %v; want nil, nil", documents, err)
+		}
+	})
+
+	t.Run("env var", func(t *testing.T) {
+		t.Setenv(envPreRegisteredCIMDDocuments, envDocument)
+		documents, err := preRegisteredCIMDDocuments("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(documents) != 1 || documents[0].ClientID != "https://env.example.com/client.json" {
+			t.Fatalf("got %+v", documents)
+		}
+	})
+
+	t.Run("flag overrides env var", func(t *testing.T) {
+		t.Setenv(envPreRegisteredCIMDDocuments, envDocument)
+		documents, err := preRegisteredCIMDDocuments(flagDocument)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(documents) != 1 || documents[0].ClientID != "https://flag.example.com/client.json" {
+			t.Fatalf("got %+v", documents)
+		}
+	})
+
+	t.Run("invalid JSON names its source", func(t *testing.T) {
+		t.Setenv(envPreRegisteredCIMDDocuments, "not json")
+		_, err := preRegisteredCIMDDocuments("")
+		if err == nil || !strings.Contains(err.Error(), envPreRegisteredCIMDDocuments) {
+			t.Fatalf("got %v; want an error naming %s", err, envPreRegisteredCIMDDocuments)
+		}
+	})
+}
+
+func TestBoolFromEnv(t *testing.T) {
+	const name = "INBOXFEWER_TEST_BOOL"
+	for value, want := range map[string]bool{"": false, "true": true, "1": true, "false": false, "yes": false} {
+		t.Setenv(name, value)
+		if got := boolFromEnv(name); got != want {
+			t.Errorf("%s=%q: got %v, want %v", name, value, got, want)
+		}
+	}
+}
+
+// TestCIMDAllowPrivateIPsDeprecated checks that the blanket switch still
+// parses and points to the pinned documents.
+func TestCIMDAllowPrivateIPsDeprecated(t *testing.T) {
+	cmd := newServeCmd()
+	if err := cmd.ParseFlags([]string{"--cimd-allow-private-ips"}); err != nil {
+		t.Fatal(err)
+	}
+	f := cmd.Flags().Lookup("cimd-allow-private-ips")
+	if f == nil || !strings.Contains(f.Deprecated, "--oauth-pre-registered-client-id-metadata-documents") {
+		t.Fatalf("--cimd-allow-private-ips is not deprecated in favour of the pinned documents: %+v", f)
 	}
 }

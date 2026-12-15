@@ -184,10 +184,18 @@ spec:
           - name: CIMD_ALLOW_PRIVATE_IPS
             value: "true"
           {{- end }}
+          {{- if and .Values.oauthSecurity.cimd .Values.oauthSecurity.cimd.preRegisteredDocuments }}
+          - name: OAUTH_PRE_REGISTERED_CLIENT_ID_METADATA_DOCUMENTS
+            value: {{ .Values.oauthSecurity.cimd.preRegisteredDocuments | toJson | quote }}
+          {{- end }}
           {{- /* SSO Token Forwarding (mcp-oauth v0.2.38+) */ -}}
           {{- if .Values.oauthSecurity.trustedAudiences }}
           - name: OAUTH_TRUSTED_AUDIENCES
             value: {{ .Values.oauthSecurity.trustedAudiences | join "," | quote }}
+          {{- end }}
+          {{- if .Values.oauthSecurity.requireResourceAccessTokens }}
+          - name: OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS
+            value: "true"
           {{- end }}
           {{- /* SSO Security (mcp-oauth v0.2.40+) */ -}}
           {{- if and .Values.oauthSecurity.sso .Values.oauthSecurity.sso.allowPrivateIPs }}

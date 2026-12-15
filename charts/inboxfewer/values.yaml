@@ -332,6 +332,28 @@ oauthSecurity:
 
   # CIMD (Client ID Metadata Documents) Security Configuration (mcp-oauth v0.2.33+)
   cimd:
+    # Client ID Metadata Documents used without a fetch (mcp-oauth
+    # PreRegisteredClientIDMetadataDocuments), e.g. the document of an
+    # aggregator on a private network, which the SSRF guard refuses to fetch.
+    # Each entry is a reviewed copy of the JSON document its client_id URL
+    # serves. It is never refreshed: change it when that document changes.
+    # Other clients keep the normal fetch and its SSRF protection.
+    #
+    # Example:
+    #   preRegisteredDocuments:
+    #     - client_id: https://muster.example.internal/.well-known/oauth-client.json
+    #       client_name: Muster MCP Aggregator
+    #       redirect_uris:
+    #         - https://muster.example.internal/oauth/proxy/callback
+    #       grant_types: [authorization_code, refresh_token]
+    #       response_types: [code]
+    #       token_endpoint_auth_method: none
+    #       scope: openid profile email offline_access
+    #
+    # Default: [] (every client document is fetched)
+    preRegisteredDocuments: []
+
+    # Deprecated: pin the clients in preRegisteredDocuments instead.
     # Allow CIMD metadata URLs that resolve to private IP addresses
     # (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 per RFC 1918).
     # This also allows loopback addresses (127.0.0.0/8, ::1) and link-local addresses.
@@ -379,6 +401,14 @@ oauthSecurity:
   #
   # Default: [] (only accept tokens issued directly to this server's client_id)
   trustedAudiences: []
+
+  # Accept only access tokens bound to this server as bearers: forwarded
+  # upstream ID tokens (trustedAudiences) are refused. mcp-oauth deprecates
+  # ID-token bearers and requires this before 2.0.0. Tokens inboxfewer issued
+  # itself (its own OAuth flow, e.g. through muster's OAuth proxy) are
+  # unaffected.
+  # Default: false
+  requireResourceAccessTokens: false
 
   # SSO Security Configuration (mcp-oauth v0.2.40+)
   sso:

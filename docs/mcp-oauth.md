@@ -622,7 +622,7 @@ The OAuth handler is **secure by default** with enterprise-grade security featur
 | **Custom URI Scheme Validation** | ✅ Enabled | Blocks dangerous redirect schemes | `AllowCustomRedirectSchemes = false` |
 | **Per-IP Client Limits** | ✅ 10 clients | Prevents registration DoS | `MaxClientsPerIP = 0` (unlimited) |
 | **Per-User Rate Limiting** | ⚙️  Optional | Prevents user-based abuse | `UserRateLimitRate > 0` to enable |
-| **CIMD Private IP Protection** | ✅ Enabled | Blocks private IP CIMD metadata | `CIMDAllowPrivateIPs = true` to disable |
+| **CIMD Private IP Protection** | ✅ Enabled | Blocks private IP CIMD metadata | Pin private clients in `CIMDPreRegisteredDocuments`; `CIMDAllowPrivateIPs = true` (deprecated) disables it |
 
 #### Complete Security Configuration Example
 
@@ -845,7 +845,26 @@ UserRateLimitBurst: 200,  // Allow burst of 200 requests
 
 Client ID Metadata Documents (CIMD) allow clients to use HTTPS URLs as client identifiers. When fetching metadata from these URLs, the server validates that the URL does not resolve to private IP addresses.
 
-**To allow private IPs (NOT recommended for public deployments):**
+**A client on a private network: pin its document.** inboxfewer then uses a reviewed copy of the document and never fetches its URL (mcp-oauth `PreRegisteredClientIDMetadataDocuments`, CIMD draft section 9.2). Every other client keeps the fetch and its SSRF protection.
+
+```yaml
+oauthSecurity:
+  cimd:
+    preRegisteredDocuments:
+      # A copy of what https://muster.k8s-internal.home.example.com/.well-known/oauth-client.json serves
+      - client_id: https://muster.k8s-internal.home.example.com/.well-known/oauth-client.json
+        client_name: Muster MCP Aggregator
+        redirect_uris:
+          - https://muster.k8s-internal.home.example.com/oauth/proxy/callback
+        grant_types: [authorization_code, refresh_token]
+        response_types: [code]
+        token_endpoint_auth_method: none
+        scope: openid profile email offline_access https://www.googleapis.com/auth/userinfo.email
+```
+
+The CLI takes the same JSON array with `--oauth-pre-registered-client-id-metadata-documents` or `OAUTH_PRE_REGISTERED_CLIENT_ID_METADATA_DOCUMENTS`. inboxfewer never refreshes a pinned copy: when the client's document changes (a new scope or callback), change the copy too. A redirect URI on a private host also needs that host in `redirectURISecurity.allowPrivateIPRedirectURIHosts`.
+
+**Deprecated: allow private IPs for every CIMD URL (NOT recommended):**
 ```go
 CIMDAllowPrivateIPs: true  // WARNING: Reduces SSRF protection
 ```
@@ -869,7 +888,7 @@ Without this option, the server would block fetching metadata from this URL beca
 - Only enable for deployments that are not exposed to the public internet
 - PKCE and other OAuth security measures still apply
 
-**CLI/Environment Configuration:**
+**CLI/Environment Configuration (deprecated):**
 ```bash
 # CLI flag
 inboxfewer serve --cimd-allow-private-ips
@@ -1197,6 +1216,8 @@ The OAuth implementation has been significantly cleaned up:
 ## Single Sign-On (SSO) via Token Forwarding
 
 Inboxfewer supports Single Sign-On (SSO) scenarios where tokens from trusted upstream aggregators (like muster) are accepted without requiring a separate authentication flow.
+
+> **Deprecated by mcp-oauth.** Accepting forwarded upstream ID tokens as bearers goes away in mcp-oauth 2.0.0: callers move to per-resource access tokens (RFC 8693 token exchange). Set `oauthSecurity.requireResourceAccessTokens: true` (`--oauth-require-resource-access-tokens`, `OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS`) to refuse ID-token bearers now. Tokens inboxfewer issues itself, for example to muster's OAuth proxy, are unaffected.
 
 ### Overview
 

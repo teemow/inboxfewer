@@ -1,0 +1,55 @@
+suite: OAuth security settings
+templates:
+  - templates/deployment.yaml
+# The env block renders once Google credentials or a base URL are set, as in
+# every real deployment.
+set:
+  config:
+    baseURL: https://inboxfewer.example.com
+tests:
+  - it: should not set the pinned documents or resource tokens by default
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS
+            value: "true"
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^OAUTH_PRE_REGISTERED_CLIENT_ID_METADATA_DOCUMENTS$
+
+  - it: should render the pinned documents as a JSON array
+    set:
+      oauthSecurity:
+        cimd:
+          preRegisteredDocuments:
+            - client_id: https://muster.example.internal/.well-known/oauth-client.json
+              redirect_uris:
+                - https://muster.example.internal/oauth/proxy/callback
+              token_endpoint_auth_method: none
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_PRE_REGISTERED_CLIENT_ID_METADATA_DOCUMENTS
+            value: '[{"client_id":"https://muster.example.internal/.well-known/oauth-client.json","redirect_uris":["https://muster.example.internal/oauth/proxy/callback"],"token_endpoint_auth_method":"none"}]'
+
+  - it: should require resource access tokens when enabled
+    set:
+      oauthSecurity:
+        requireResourceAccessTokens: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS
+            value: "true"
+
+  - it: should refuse a pinned document without redirect URIs
+    set:
+      oauthSecurity:
+        cimd:
+          preRegisteredDocuments:
+            - client_id: https://muster.example.internal/.well-known/oauth-client.json
+    asserts:
+      - failedTemplate: {}

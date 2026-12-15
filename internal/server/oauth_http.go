@@ -55,12 +55,21 @@ type OAuthConfig struct {
 	// WARNING: Reduces SSRF protection. Only enable for internal/VPN deployments
 	// where MCP servers legitimately communicate over private networks.
 	// Default: false (blocked for security)
+	// Superseded by CIMDPreRegisteredDocuments.
 	CIMDAllowPrivateIPs bool
+
+	// CIMDPreRegisteredDocuments are Client ID Metadata Documents used without
+	// a fetch. See oauth.Config.CIMDPreRegisteredDocuments.
+	CIMDPreRegisteredDocuments []oauth.ClientIDMetadataDocument
 
 	// TrustedAudiences lists additional OAuth client IDs whose tokens are accepted.
 	// Enables SSO token forwarding from upstream aggregators (e.g., muster).
 	// See oauth.Config.TrustedAudiences for full documentation.
 	TrustedAudiences []string
+
+	// RequireResourceAccessTokens accepts only access tokens bound to this
+	// server. See oauth.Config.RequireResourceAccessTokens.
+	RequireResourceAccessTokens bool
 
 	// SSOAllowPrivateIPs allows JWKS endpoints to resolve to private IP addresses
 	// during SSO token validation (mcp-oauth v0.2.40+). This is necessary for
@@ -142,9 +151,11 @@ func buildOAuthConfig(config OAuthConfig) *oauth.Config {
 		DisableStrictSchemeMatching:      config.DisableStrictSchemeMatching,
 		EnableCIMD:                       config.EnableCIMD,
 		// mcp-oauth v0.2.33+ features
-		CIMDAllowPrivateIPs: config.CIMDAllowPrivateIPs,
+		CIMDAllowPrivateIPs:        config.CIMDAllowPrivateIPs,
+		CIMDPreRegisteredDocuments: config.CIMDPreRegisteredDocuments,
 		// mcp-oauth v0.2.38+ features - SSO token forwarding
-		TrustedAudiences: config.TrustedAudiences,
+		TrustedAudiences:            config.TrustedAudiences,
+		RequireResourceAccessTokens: config.RequireResourceAccessTokens,
 		// mcp-oauth v0.2.40+ features - SSO security
 		SSOAllowPrivateIPs: config.SSOAllowPrivateIPs,
 		// Storage configuration
