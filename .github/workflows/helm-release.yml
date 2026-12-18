@@ -97,7 +97,7 @@ jobs:
       - name: Sign the chart
         env:
           # renovate: datasource=github-releases depName=sigstore/cosign
-          COSIGN_VERSION: v3.1.6
+          COSIGN_VERSION: v3.1.7
           REF: ${{ env.REGISTRY }}/${{ github.repository_owner }}/charts/${{ env.CHART_NAME }}@${{ steps.push.outputs.digest }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
