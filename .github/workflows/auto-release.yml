@@ -4,14 +4,14 @@ on:
     branches: [main]
 jobs:
   release:
-    uses: teemow/github-workflows/.github/workflows/auto-release.yml@6723f0091491330abc33877dd87d9f479c566541 # main
+    uses: teemow/github-workflows/.github/workflows/auto-release.yml@56dc913058371c535c4dcdcb3215455248f6e72c # main
     permissions:
       contents: write
       pull-requests: read
   goreleaser:
     needs: release
     if: needs.release.outputs.tag != ''
-    uses: teemow/github-workflows/.github/workflows/release-go.yml@6723f0091491330abc33877dd87d9f479c566541 # main
+    uses: teemow/github-workflows/.github/workflows/release-go.yml@56dc913058371c535c4dcdcb3215455248f6e72c # main
     with:
       tag: ${{ needs.release.outputs.tag }}
     permissions:
