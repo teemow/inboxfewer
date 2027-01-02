@@ -5,11 +5,11 @@ on:
     branches: [main]
 jobs:
   ci:
-    uses: teemow/github-workflows/.github/workflows/ci-go.yml@ae8edc083c5f95c8e605a0721d820fbf81fdee30 # main
+    uses: teemow/github-workflows/.github/workflows/ci-go.yml@8f497d5cafb4a2105bf9b25e6b477a1690d4d26c # main
     with:
       runs-on: ubuntu-latest
   gitleaks:
-    uses: teemow/github-workflows/.github/workflows/gitleaks.yml@ae8edc083c5f95c8e605a0721d820fbf81fdee30 # main
+    uses: teemow/github-workflows/.github/workflows/gitleaks.yml@8f497d5cafb4a2105bf9b25e6b477a1690d4d26c # main
     with:
       runs-on: ubuntu-latest
     permissions:
